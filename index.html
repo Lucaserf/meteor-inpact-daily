@@ -36,9 +36,12 @@
 
       <footer class="stage-foot">
         <span id="hint-text">Drag to orbit &middot; Tap any crust plate to drop a meteorite.</span>
-        <span id="progress-wrap" class="progress-wrap">
-          <span class="progress-label">Seismic Wave</span>
-          <span class="progress-bar"><i id="progress-fill"></i></span>
+        <span class="foot-right">
+          <span id="renderer-badge" class="renderer-badge">WebGL2</span>
+          <span id="progress-wrap" class="progress-wrap">
+            <span class="progress-label">Seismic Wave</span>
+            <span class="progress-bar"><i id="progress-fill"></i></span>
+          </span>
         </span>
       </footer>
     </main>
@@ -208,6 +211,7 @@
 
   <script src="sim.js"></script>
   <script src="daily_manifest.js"></script>
+  <script src="renderer_gl.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

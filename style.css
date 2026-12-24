@@ -227,6 +227,32 @@ html, body {
   font-size: 12px;
 }
 
+.foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.renderer-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: #102438;
+  border: 1px solid #2b5a88;
+  color: #8cd1ff;
+  white-space: nowrap;
+}
+
+.renderer-badge.fallback {
+  background: #1f2228;
+  border-color: #464e5c;
+  color: #9ba5b5;
+}
+
 .progress-wrap {
   display: inline-flex;
   align-items: center;

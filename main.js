@@ -30,7 +30,20 @@
   };
 
   const canvas = document.getElementById('globe');
-  const ctx = canvas.getContext('2d');
+  const glRenderer = (window.TectonicGLRenderer && window.TectonicGLRenderer.create)
+    ? window.TectonicGLRenderer.create(canvas, MESH)
+    : null;
+  const ctx = glRenderer ? null : canvas.getContext('2d');
+  const elRendererBadge = document.getElementById('renderer-badge');
+  if (elRendererBadge) {
+    if (glRenderer) {
+      elRendererBadge.textContent = glRenderer.label;
+      elRendererBadge.classList.remove('fallback');
+    } else {
+      elRendererBadge.textContent = 'Canvas 2D';
+      elRendererBadge.classList.add('fallback');
+    }
+  }
 
   // UI elements
   const elPlanetBadge = document.getElementById('planet-badge');
@@ -239,6 +252,8 @@
   let meteorQueue = [];
   let meteorWaiting = false;
   let sparks = [];
+  const eruptAge = new Float32Array(MESH.count);
+  const quenchAge = new Float32Array(MESH.count);
   let shakeMag = 0;
   let animTime = 0;
   let lastTs = 0;
@@ -451,6 +466,8 @@
 
     simState = null;
     selectedStrikes = [];
+    eruptAge.fill(0);
+    quenchAge.fill(0);
     if (resetHistory) {
       history = [];
       bestToppledMask = null;
@@ -545,9 +562,10 @@
     return e === 1 ? 1.020 : e === 2 ? 1.058 : 1.092;
   }
 
-  function spawnParticles(tileIdx, count, power, customCol) {
+  function spawnParticles(tileIdx, count, power, customCol, opts) {
+    const o = opts || {};
     const nx = MESH.nx[tileIdx], ny = MESH.ny[tileIdx], nz = MESH.nz[tileIdx];
-    const elev = tileElev(tileIdx, false) + (planet.elev[tileIdx] === 3 ? 0.03 : 0);
+    const elev = tileElev(tileIdx, false) + (planet.elev[tileIdx] === 3 ? 0.035 : 0.01);
     const ox = nx * elev, oy = ny * elev, oz = nz * elev;
     const ref = Math.abs(ny) < 0.9 ? [0, 1, 0] : [1, 0, 0];
     let ux = ref[1] * nz - ref[2] * ny;
@@ -559,22 +577,27 @@
     const vy = nz * ux - nx * uz;
     const vz = nx * uy - ny * ux;
 
+    const maxSparks = glRenderer ? glRenderer.getMaxParticles() : 280;
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
-      const spread = (0.14 + Math.random() * 0.42) * power;
-      const lift = (0.42 + Math.random() * 0.80) * power;
+      const spread = (0.14 + Math.random() * 0.44) * power;
+      const lift = (0.42 + Math.random() * 0.85) * power * (o.liftMult || 1.0);
       sparks.push({
         x: ox, y: oy, z: oz,
         vx: nx * lift + (ux * Math.cos(a) + vx * Math.sin(a)) * spread,
         vy: ny * lift + (uy * Math.cos(a) + vy * Math.sin(a)) * spread,
         vz: nz * lift + (uz * Math.cos(a) + vz * Math.sin(a)) * spread,
         life: 0,
-        maxLife: 0.42 + Math.random() * 0.55,
+        maxLife: (o.maxLife || 0.42) + Math.random() * (o.lifeVar || 0.55),
         r: 1.4 + Math.random() * 2.2,
+        size3d: o.size3d ? (o.size3d * (0.75 + Math.random() * 0.55)) : 0,
+        hdr: o.hdr || 2.1,
+        alphaMult: o.alphaMult || 0.95,
+        gravity: o.gravity != null ? o.gravity : 1.65,
         col: customCol || (Math.random() > 0.35 ? [255, 196, 88] : [255, 108, 42]),
       });
     }
-    if (sparks.length > 280) sparks.splice(0, sparks.length - 280);
+    if (sparks.length > maxSparks) sparks.splice(0, sparks.length - maxSparks);
   }
 
   function finishRun() {
@@ -608,6 +631,8 @@
     elProgFill.style.width = '0%';
 
     if (speed === 0) {
+      eruptAge.fill(1.0);
+      quenchAge.fill(1.0);
       simState = Sim.createSimState(planet, strikes, params);
       while (!simState.done) Sim.stepSim(simState);
       finishRun();
@@ -615,6 +640,8 @@
     }
 
     simState = null;
+    eruptAge.fill(0);
+    quenchAge.fill(0);
     meteorQueue = strikes.map((tile, idx) => ({
       tile,
       t: -idx * 0.08,
@@ -628,9 +655,13 @@
 
   function resizeCanvas() {
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     cssW = Math.max(1, rect.width);
     cssH = Math.max(1, rect.height);
+    if (glRenderer) {
+      glRenderer.resize(cssW, cssH);
+      return;
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -642,6 +673,7 @@
   window.addEventListener('resize', resizeCanvas);
 
   function pickTile(px, py) {
+    if (glRenderer) return glRenderer.pickTile(px, py, quat, planet);
     for (let i = lastHitPolys.length - 1; i >= 0; i--) {
       const hp = lastHitPolys[i];
       if (!planet.active[hp.idx]) continue;
@@ -983,7 +1015,14 @@
         shakeMag = Math.min(10, 6.5);
         for (const s of struck) {
           const isGlac = params.glacierQuench && planet.isGlacier[s];
-          spawnParticles(s, 26, 1.35, isGlac ? [150, 238, 255] : null);
+          if (isGlac) {
+            spawnParticles(s, glRenderer ? 42 : 26, 1.35, [145, 238, 255], { hdr: 2.2, size3d: 0.045, gravity: 0.9 });
+          } else {
+            spawnParticles(s, glRenderer ? 48 : 26, 1.45, null, { hdr: 2.8, size3d: 0.036, liftMult: 1.25 });
+            if (glRenderer) {
+              spawnParticles(s, 14, 0.95, [255, 240, 170], { hdr: 3.2, size3d: 0.065, maxLife: 0.25, lifeVar: 0.25, gravity: 0.4 });
+            }
+          }
         }
         updateButtons();
       }
@@ -1001,10 +1040,14 @@
           if (simState.toppleTick[i] === prevTick + 1) {
             eruptedNow++;
             const isCal = params.superCalderas && planet.isCaldera[i];
-            spawnParticles(i, isCal ? 26 : planet.elev[i] * 6, isCal ? 1.45 : (0.72 + planet.elev[i] * 0.22), isCal ? [255, 232, 128] : null);
+            if (isCal) {
+              spawnParticles(i, glRenderer ? 46 : 26, 1.55, [255, 224, 108], { hdr: 3.1, size3d: 0.044, liftMult: 1.45, maxLife: 0.65, lifeVar: 0.55 });
+            } else {
+              spawnParticles(i, (glRenderer ? 10 : 6) * planet.elev[i], 0.78 + planet.elev[i] * 0.22, null, { hdr: 2.3, size3d: 0.030 });
+            }
           } else if (simState.quenchFlash[i] > 0.95) {
             // Rising cool white-cyan steam puffs where meltwater quenches hot rock!
-            spawnParticles(i, 7, 0.55, [190, 240, 255]);
+            spawnParticles(i, glRenderer ? 12 : 7, 0.58, [185, 240, 255], { hdr: 1.45, size3d: 0.062, gravity: -0.28, liftMult: 0.65, alphaMult: 0.55, maxLife: 0.75, lifeVar: 0.45 });
           }
         }
         if (eruptedNow > 0) {
@@ -1014,6 +1057,20 @@
       }
       const prog = simState.done ? 100 : Math.min(98, (simState.tick / 78) * 100);
       elProgFill.style.width = `${Math.round(prog)}%`;
+    }
+
+    // Smooth purely-visual animation timers (collapse & cooling)
+    if (simState) {
+      const acts = planet.activeIndices;
+      for (let k = 0; k < acts.length; k++) {
+        const i = acts[k];
+        if (simState.toppled[i] || simState.glacierRuptured[i]) {
+          eruptAge[i] = Math.min(2.0, eruptAge[i] + dt);
+        }
+        if (simState.quenched[i]) {
+          quenchAge[i] = Math.min(2.0, quenchAge[i] + dt);
+        }
+      }
     }
 
     shakeMag *= Math.pow(0.008, dt);
@@ -1027,7 +1084,7 @@
         continue;
       }
       const rLen = Math.hypot(sp.x, sp.y, sp.z) || 1;
-      const g = 1.65;
+      const g = sp.gravity != null ? sp.gravity : 1.65;
       sp.vx -= (sp.x / rLen) * g * dt;
       sp.vy -= (sp.y / rLen) * g * dt;
       sp.vz -= (sp.z / rLen) * g * dt;
@@ -1036,7 +1093,30 @@
       sp.z += sp.vz * dt;
     }
 
-    // --- Render Frame ---
+    // --- Render Frame (WebGL2 HDR GPU primary, Canvas 2D fallback) ---
+    if (glRenderer) {
+      glRenderer.render({
+        planet,
+        simState,
+        solution,
+        params,
+        quat,
+        shakeMag,
+        animTime,
+        hoverTile,
+        selectedStrikes,
+        history,
+        bestToppledMask,
+        showHeatmap,
+        isOptimalPreview,
+        meteorQueue,
+        sparks,
+        eruptAge,
+        quenchAge,
+      });
+      requestAnimationFrame(renderFrame);
+      return;
+    }
     ctx.clearRect(0, 0, cssW, cssH);
 
     const bgGrad = ctx.createRadialGradient(globeCx, globeCy, globeR * 0.3, globeCx, globeCy, Math.max(cssW, cssH) * 0.75);

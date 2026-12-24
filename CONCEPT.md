@@ -17,7 +17,7 @@
    - **Plains (Elev 1, Flat Sedimentary Basins):** Long-range seismic waveguides (`+36%` reach, `+32%` flat-basin resonance across contiguous plains).
    - *Echoes intentionally removed:* Basalt/cliff echoes were dropped after 25-planet testing showed pure Voronoi + Elevation + Glaciers yields sharper decisions and zero clutter.
 4. **Perched Glacier Lakes (Downhill Meltwater Quench Trap):** 3 high-elevation frozen summit reservoirs sit strictly on **Mountain ridges (Elev 3)** overlooking volatile valleys. Cracking a glacier does **not** score points — instead, it unleashes a rapid **downhill meltwater flood** (up to 4 hops downhill) that drops valley magma stress to `0.08`, turns rock into wet slate-blue quenched crust (`0.35×` shock resistance), and cuts off approaching seismic waves with rising steam!
-5. **Deep Super-Calderas (`4×` Value Landmarks — Toggleable):** 4 spaced golden-ringed volcanic craters sit across distinct tectonic plates with thicker volcanic caps. Clicking directly on a caldera rarely wins (`~57%`), whereas routing seismic momentum through rifts and downhill slopes to chain 2–3 calderas pushes toward `100%`. Currently toggleable in the UI so we can decide whether to lock them ON or OFF before Part 2.
+5. **Deep Super-Calderas (`4×` Value Landmarks):** 4 spaced golden-ringed volcanic craters sit across distinct tectonic plates with thicker volcanic caps. Clicking directly on a caldera rarely wins (`~58%`), whereas routing seismic momentum through rifts and downhill slopes to chain 2–3 calderas pushes toward `100%`. Locked ON for all Daily Planets (toggleable in Sandbox Physics Lab).
 6. **Ash Basins & Deep Oceans:** Powdery ochre ash basins absorb crossing tremors (`76%` damping), while deep sapphire oceans strongly block crust waves (`86%` damping).
 
 ---
@@ -45,5 +45,6 @@
 
 ## 3. Daily Loop & Exact `100.0%` Optimum
 
-- **Seamless `GP(5,0)` Goldberg Polyhedron (`252` tiles: 240 hexagons + 12 pentagons)** — exact spherical geodesic distances, zero flat borders, deterministic seeded generation, exhaustive `100.0%` global optimum solved in `< 90 ms` (1-strike) / `< 560 ms` (2-strike).
+- **Seamless `GP(5,0)` Goldberg Polyhedron (`252` tiles: 240 hexagons + 12 pentagons)** — exact spherical geodesic distances, zero flat borders, deterministic seeded generation, and pre-baked 365-day curated manifest ([daily_manifest.js](file:///home/lserfilippi/dailyslop/daily_manifest.js)) with **`~3 ms` instant startup** (lazy full heatmap in `< 90 ms`).
+- **Curated Random Difficulty Distribution (Always 1 Meteor):** 40% Devious (`146`), 40% Medium-High (`146`), 20% Approachable (`73`) with anti-streak pacing.
 - **4 Daily Meteor Strikes:** Spin the planet, drop a meteorite, read the fracture veins, cyan quench trails, and pulsing near-miss bridges to climb from Run 1 → Run 4 (`Bronze / Silver / Gold / Apex / Perfect`), then reveal the **3D Planetary Thermal Heatmap** + golden `100.0%` beacon & live optimal replay.
