@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tectonic Impact</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <main class="stage">
+      <header class="stage-head">
+        <div class="title-group">
+          <div class="title-row">
+            <h1>Tectonic Impact</h1>
+            <span id="planet-badge" class="planet-badge">Planet #001</span>
+            <span id="diff-badge" class="diff-badge">Medium-High</span>
+          </div>
+          <p id="planet-subtitle" class="subtitle">Spin the tectonic planet &amp; drop a meteorite — chain rifts, slopes, and calderas without cracking mountain glaciers.</p>
+        </div>
+        <div class="status-legend" aria-label="Geological legend">
+          <span><i class="swatch sw-caldera"></i>Super-Caldera</span>
+          <span><i class="swatch sw-glacier"></i>Glacier Lake</span>
+          <span><i class="swatch sw-mtn"></i>Mountain</span>
+          <span><i class="swatch sw-hill"></i>Hill</span>
+          <span><i class="swatch sw-plain"></i>Plain</span>
+          <span><i class="swatch sw-magma"></i>Magma Rift</span>
+          <span><i class="swatch sw-ash"></i>Ash</span>
+          <span><i class="swatch sw-ocean"></i>Ocean</span>
+        </div>
+      </header>
+
+      <div class="canvas-wrap">
+        <canvas id="globe"></canvas>
+      </div>
+
+      <footer class="stage-foot">
+        <span id="hint-text">Drag to orbit &middot; Tap any crust plate to drop a meteorite.</span>
+        <span id="progress-wrap" class="progress-wrap">
+          <span class="progress-label">Seismic Wave</span>
+          <span class="progress-bar"><i id="progress-fill"></i></span>
+        </span>
+      </footer>
+    </main>
+
+    <aside class="panel">
+      <section class="card">
+        <div class="row-between">
+          <span class="section-label">Mode</span>
+          <div class="seg-group">
+            <button id="mode-daily" class="seg active">Daily (4)</button>
+            <button id="mode-sandbox" class="seg">Sandbox</button>
+          </div>
+        </div>
+
+        <div class="row-between">
+          <span class="section-label">Curated Day</span>
+          <div class="btn-row">
+            <button id="btn-today" class="btn sm accent">Today</button>
+            <button id="btn-prev-day" class="btn sm" title="Previous curated day">&lsaquo;</button>
+            <span id="day-counter" class="day-counter">#001</span>
+            <button id="btn-next-day" class="btn sm" title="Next curated day">&rsaquo;</button>
+            <button id="btn-random" class="btn sm">Rand</button>
+          </div>
+        </div>
+
+        <div class="row-between">
+          <span class="section-label">Speed</span>
+          <div class="seg-group">
+            <button class="seg speed-btn active" data-speed="1">1&times;</button>
+            <button class="seg speed-btn" data-speed="2">2&times;</button>
+            <button class="seg speed-btn" data-speed="0">Instant</button>
+          </div>
+        </div>
+
+        <div class="btn-grid">
+          <button id="btn-run" class="btn primary" disabled>Drop Meteor</button>
+          <button id="btn-clear" class="btn">Reset</button>
+          <button id="btn-heatmap" class="btn" disabled>Heatmap</button>
+          <button id="btn-optimal" class="btn gold" disabled>Play 100%</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row-between">
+          <span class="section-label">Impact Score</span>
+          <span id="best-tier" class="tier-badge">0 / 4</span>
+        </div>
+        <div id="best-score" class="big-score">&mdash;</div>
+        <div id="history-list" class="history-list"></div>
+      </section>
+
+      <section class="card daily-info-card">
+        <div class="row-between">
+          <span class="section-label">Planetary Survey</span>
+          <span id="survey-arch" class="survey-tag">Supercontinent</span>
+        </div>
+        <div class="survey-grid">
+          <div class="stat"><span>Physics</span><strong id="survey-physics">Locked · 1 Meteor</strong></div>
+          <div class="stat"><span>Load Time</span><strong id="survey-load">Instant</strong></div>
+          <div class="stat"><span>Median</span><strong id="stat-median">&mdash;</strong></div>
+          <div class="stat"><span>Top-10% Area</span><strong id="stat-top10">&mdash;</strong></div>
+          <div class="stat"><span>Smoothness</span><strong id="stat-smooth">&mdash;</strong></div>
+          <div class="stat"><span>Opt % Crust</span><strong id="stat-optfrac">&mdash;</strong></div>
+        </div>
+      </section>
+
+      <details class="card dev-lab" id="physics-lab">
+        <summary class="dev-summary">
+          <span class="section-label">Physics Lab</span>
+          <span class="dev-tag">Sandbox</span>
+        </summary>
+
+        <div class="dev-body">
+          <div class="row-between">
+            <span class="dev-note">Daily physics are locked. Edits switch to Sandbox.</span>
+            <button id="btn-recompute" class="btn sm accent">Apply</button>
+          </div>
+
+          <label class="field">
+            <span>Archetype</span>
+            <select id="param-archetype">
+              <option value="supercontinent">Supercontinent</option>
+              <option value="continents">Twin Continents</option>
+              <option value="ring_of_fire">Ring of Fire</option>
+              <option value="ash_basins">Ash Basins</option>
+              <option value="archipelago">Archipelago</option>
+            </select>
+          </label>
+
+          <div class="preset-grid" id="physics-presets">
+            <button class="pill-btn active" data-preset="faultline">Faultline Tectonic</button>
+            <button class="pill-btn" data-preset="steep">Steep Avalanches</button>
+            <button class="pill-btn" data-preset="basin">Basin Resonance</button>
+            <button class="pill-btn" data-preset="binary">Pure Binary</button>
+          </div>
+
+          <div class="twist-section">
+            <span class="section-label">Active Mechanics</span>
+            <label class="twist-card twist-fault">
+              <input id="twist-faults" type="checkbox" checked />
+              <span class="twist-info">
+                <strong>Directional Faults</strong>
+                <small>Rifts &amp; seams channel fractures along plate grain</small>
+              </span>
+            </label>
+            <label class="twist-card twist-elev">
+              <input id="twist-elev" type="checkbox" checked />
+              <span class="twist-info">
+                <strong>Elevation Physics</strong>
+                <small>Mountains surge downhill; Plains glide far; Hills bridge</small>
+              </span>
+            </label>
+            <label class="twist-card twist-glacier">
+              <input id="twist-glacier" type="checkbox" checked />
+              <span class="twist-info">
+                <strong>Mountain Glacier Lakes</strong>
+                <small>Cracking mountain ice floods downhill &amp; cools magma</small>
+              </span>
+            </label>
+            <label class="twist-card twist-caldera">
+              <input id="twist-caldera" type="checkbox" checked />
+              <span class="twist-info">
+                <strong>Super-Calderas (4&times; Value)</strong>
+                <small>Spaced golden craters with thicker volcanic caps</small>
+              </span>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Seismic Radius <strong id="val-radius">1.78</strong></span>
+            <input id="param-radius" type="range" min="1.4" max="3.2" step="0.05" value="1.78" />
+          </label>
+
+          <label class="field">
+            <span>Wave Power <strong id="val-power">0.505</strong></span>
+            <input id="param-power" type="range" min="0.30" max="0.85" step="0.005" value="0.505" />
+          </label>
+
+          <label class="field">
+            <span>Chain Decay <strong id="val-decay">0.92</strong></span>
+            <input id="param-decay" type="range" min="0.72" max="0.96" step="0.01" value="0.92" />
+          </label>
+
+          <label class="field">
+            <span>Crust Relax <strong id="val-relax">0.100</strong></span>
+            <input id="param-relax" type="range" min="0" max="0.14" step="0.005" value="0.100" />
+          </label>
+
+          <label class="field">
+            <span>Ash Damping <strong id="val-damp">0.76</strong></span>
+            <input id="param-damp" type="range" min="0" max="0.92" step="0.02" value="0.76" />
+          </label>
+
+          <label class="field">
+            <span>Ocean Damping <strong id="val-ocean">0.86</strong></span>
+            <input id="param-ocean" type="range" min="0" max="0.95" step="0.02" value="0.86" />
+          </label>
+
+          <label class="field">
+            <span>Near-Miss Credit <strong id="val-partial">0.04</strong></span>
+            <input id="param-partial" type="range" min="0" max="0.30" step="0.02" value="0.04" />
+          </label>
+        </div>
+      </details>
+    </aside>
+  </div>
+
+  <script src="sim.js"></script>
+  <script src="daily_manifest.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
