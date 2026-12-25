@@ -2,7 +2,7 @@
 
 A staged, part-by-part plan to take **Tectonic Impact** (our 3D geodesic Voronoi tectonic planet game) from prototype to live public deployment.
 
-**Current Status:** Parts 1–4 complete · Next up: **Part 5 (Daily Product Loop, Persistence & Viral Shareability)**.
+**Current Status:** Parts 1–5 complete (live on LAN via [serve_lan.js](file:///home/lserfilippi/dailyslop/serve_lan.js)) · Next up (optional for public launch): **Part 6 (Production Packaging, Mobile Polish & QA)**.
 
 ---
 
@@ -43,16 +43,15 @@ A staged, part-by-part plan to take **Tectonic Impact** (our 3D geodesic Voronoi
 
 ---
 
-## Part 5 — Daily Product Loop, Persistence & Viral Shareability
+## Part 5 — Daily Product Loop, Persistence & Viral Shareability *(Done)*
 **Goal:** Turn the 3D globe into a focused, zero-friction, shareable daily habit.
-- **Player-First Daily HUD:** Hide the **Physics Lab** and raw curator debug numbers (`Median / Top-10% / Smoothness`) from production Daily players (keep accessible via `?lab=1`), keeping today's **Planet #XXX · Name**, optional difficulty tier pill, and clean 4-run scoreboard front and center.
-- **Zero-Friction Aiming & Diagnostics:**
-  - Lightweight 3-second first-visit prompt (`"Drag to spin · Tap crust to drop meteorite"`).
-  - Clean toggle for the **Prior-Best Footprint Ghost** on Runs 2–4 (no need to hit Reset to compare), plus optional **Tap-to-Aim / Confirm** safeguard on touch screens so accidental taps never waste a daily meteor.
-  - **Colorblind accessibility pass:** Pair magma heat, glacier ice, and caldera gold with unmistakable geometry/crack density so every cue reads 100% without relying on hue alone.
-- **Persistence (`localStorage`):** Save today's runs (keyed by UTC day / `catalogNumber`), streak counter, lifetime best/average %, medal history (`Bronze / Silver / Gold / Apex / Perfect` + **"First Impact"** badge for `95%+` on Run 1), and post-completion **Archive / Free Practice** browser (locked out of spoiling today's board until finished).
-- **Zero-Spoiler Share Card & UTC Countdown:** One-click clipboard card (e.g., `TECTONIC #001 · Tecton-IX (Medium-High)` · Run 1 → Run 4 progress bars · calderas awakened / glaciers dodged · score & tier) + live UTC countdown to tomorrow's planet.
-- **Done when:** A new player can play today's planet, refresh mid-game without losing progress, inspect the 3D heatmap & `100%` replay, and paste a crisp zero-spoiler share card.
+- **Player-First Daily HUD:** Hidden **Sound Lab**, **Visual Lab**, **Physics Lab**, **Renderer** switcher, and raw curator spoiler stats (`Median / Top-10% / Smoothness`) from players by default, while keeping all dev labs 1 click away via `?lab=1` or the footer **`Lab`** pill.
+- **Zero-Friction Aiming & Onboarding:**
+  - Lightweight first-visit floating onboarding tip (`#onboard-toast`, dismissed on first interaction and persisted via `localStorage`).
+  - Explicit **`Compare Best`** footprint toggle, clickable **Run 1–4** aftermath inspection, **Tap-to-Aim + Confirm** safeguard, and anti-spoiler guard preventing Practice mode from spoiling Today's unfinished daily planet.
+- **Persistence (`localStorage` — `tectonic_daily_v1`):** Saves daily runs per curated planet, restores full interactive aftermath snapshots deterministically on page refresh, and tracks **`Streak`**, **`Played`**, **`Avg Best`**, **`Best Ever`**, and **`⚡ First Impact`** (`≥ 95%` on Run 1).
+- **Zero-Spoiler `Copy Result` Share Card & UTC Countdown:** Prominent end-of-run **`Copy Result`** button with live preview card (10-block progress bars, `🌋` Calderas, `❄️` Glaciers, score & tier, streak, and clickable LAN/web URL), LAN/iOS-safe clipboard copy, and live UTC midnight countdown (`New Planet Ready!` rollover trigger).
+- **Local Network Sharing:** Lightweight zero-dependency LAN static server ([serve_lan.js](file:///home/lserfilippi/dailyslop/serve_lan.js)) serving the game cleanly over local Wi-Fi/LAN.
 
 ---
 

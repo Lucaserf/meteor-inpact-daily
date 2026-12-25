@@ -22,6 +22,8 @@
     ash_basins: 'Ash Basins',
     archipelago: 'Archipelago',
   };
+  const PRACTICE_ARCHETYPES = Object.keys(ARCH_LABELS);
+  const CURATED_SEEDS = new Set(Manifest && Array.isArray(Manifest.PLANETS) ? Manifest.PLANETS.map((p) => p.seed) : []);
 
   const TIER_LABELS = {
     approachable: 'Approachable',
@@ -43,9 +45,22 @@
 
   const elBtnMute = document.getElementById('btn-mute');
   const elMuteLabel = document.getElementById('mute-label');
+  const elBtnLab = document.getElementById('btn-lab');
   const elRendererBadge = document.getElementById('renderer-badge');
   const elRenderGL = document.getElementById('render-gl');
   const elRender2D = document.getElementById('render-2d');
+  const elOnboardToast = document.getElementById('onboard-toast');
+  const elBtnDismissOnboard = document.getElementById('btn-dismiss-onboard');
+
+  let labMode = /(?:^|[?&])lab=1(?:&|$)/.test(window.location.search || '');
+  function syncLabUI() {
+    document.body.classList.toggle('lab-open', labMode);
+    if (elBtnLab) {
+      elBtnLab.classList.toggle('active', labMode);
+      elBtnLab.setAttribute('aria-pressed', labMode ? 'true' : 'false');
+    }
+  }
+  syncLabUI();
 
   function syncMuteUI() {
     if (!elBtnMute) return;
@@ -90,6 +105,8 @@
   const elProgFill = document.getElementById('progress-fill');
   const elModeDaily = document.getElementById('mode-daily');
   const elModeSandbox = document.getElementById('mode-sandbox');
+  const elRowPractice = document.getElementById('row-practice');
+  const elBtnNewPractice = document.getElementById('btn-new-practice');
   const elBtnToday = document.getElementById('btn-today');
   const elBtnPrevDay = document.getElementById('btn-prev-day');
   const elBtnNextDay = document.getElementById('btn-next-day');
@@ -104,6 +121,16 @@
   const elBtnGhost = document.getElementById('btn-ghost');
   const elRunStats = document.getElementById('run-stats');
   const elHistory = document.getElementById('history-list');
+  const elShareBox = document.getElementById('share-box');
+  const elShareTitle = document.getElementById('share-title');
+  const elFirstImpactBadge = document.getElementById('first-impact-badge');
+  const elSharePreview = document.getElementById('share-preview');
+  const elBtnCopyResult = document.getElementById('btn-copy-result');
+  const elUtcCountdown = document.getElementById('utc-countdown');
+  const elRecStreak = document.getElementById('rec-streak');
+  const elRecPlayed = document.getElementById('rec-played');
+  const elRecAvg = document.getElementById('rec-avg');
+  const elRecBest = document.getElementById('rec-best');
 
   const elTwistFaults = document.getElementById('twist-faults');
   const elTwistElev = document.getElementById('twist-elev');
@@ -289,12 +316,102 @@
     return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
   }
 
+  // --- Persistence (localStorage) & LAN-safe Clipboard ---
+  const DAILY_STORAGE_KEY = 'tectonic_daily_v1';
+
+  function loadDailyStore() {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(DAILY_STORAGE_KEY) : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.days && typeof parsed.days === 'object') {
+          return { days: parsed.days, seenOnboarding: !!parsed.seenOnboarding };
+        }
+      }
+    } catch (_) {}
+    return { days: {}, seenOnboarding: false };
+  }
+
+  let dailyStore = loadDailyStore();
+
+  function saveDailyStore() {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(DAILY_STORAGE_KEY, JSON.stringify(dailyStore));
+      }
+    } catch (_) {}
+  }
+
+  function getTodayDayNum() {
+    return Manifest ? Math.max(1, Manifest.getUtcDayNumber()) : 1;
+  }
+
+  let bootTodayNum = getTodayDayNum();
+
+  function getSavedDay(dayNum) {
+    return dailyStore.days[String(dayNum)] || null;
+  }
+
+  function isSavedDayComplete(dayNum) {
+    const rec = getSavedDay(dayNum);
+    return !!(rec && Array.isArray(rec.runs) && rec.runs.length >= MAX_DAILY_RUNS);
+  }
+
+  function copyTextSafe(text, onDone) {
+    function fallbackCopy() {
+      let ok = false;
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (_) {}
+      if (onDone) onDone(ok);
+    }
+
+    if (typeof window !== 'undefined' && window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        if (onDone) onDone(true);
+      }).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  }
+
+  function dismissOnboarding() {
+    if (elOnboardToast && !elOnboardToast.classList.contains('hidden')) {
+      elOnboardToast.classList.add('hidden');
+    }
+    if (!dailyStore.seenOnboarding) {
+      dailyStore.seenOnboarding = true;
+      saveDailyStore();
+    }
+  }
+
+  function initOnboardingToast() {
+    if (!elOnboardToast || dailyStore.seenOnboarding) return;
+    elOnboardToast.classList.remove('hidden');
+    setTimeout(() => {
+      dismissOnboarding();
+    }, 6000);
+  }
+
   // --- App State ---
   let mode = 'daily';
   let speed = 1;
   let currentDayNum = Manifest ? Math.max(1, Manifest.getUtcDayNumber()) : 1;
   let activeCurated = Manifest ? Manifest.getDailyPlanet(currentDayNum) : null;
   let customSandbox = false;
+  let labCustomPhysics = false;
   let currentSeed = activeCurated ? activeCurated.seed : getTodaySeed();
   let params = Object.assign({}, Sim.DEFAULT_PARAMS, Manifest ? Manifest.LOCKED_PHYSICS : {});
   let visual = Object.assign(
@@ -417,14 +534,57 @@
     elValPartial.textContent = p.partialCredit.toFixed(2);
   }
 
+  function syncModeUI() {
+    elModeDaily.classList.toggle('active', mode === 'daily');
+    elModeSandbox.classList.toggle('active', mode === 'sandbox');
+    if (elRowPractice) {
+      elRowPractice.classList.toggle('hidden', mode !== 'sandbox');
+    }
+  }
+
   function enterSandboxCustom() {
     customSandbox = true;
+    labCustomPhysics = true;
     activeCurated = null;
     if (mode !== 'sandbox') {
       mode = 'sandbox';
-      elModeSandbox.classList.add('active');
-      elModeDaily.classList.remove('active');
     }
+    syncModeUI();
+  }
+
+  function pickNonCuratedPracticeSeed() {
+    for (let tries = 0; tries < 40; tries++) {
+      const cand = 100000 + Math.floor(Math.random() * 9800000);
+      if (!CURATED_SEEDS.has(cand) && cand !== currentSeed) return cand;
+    }
+    return 100000 + ((Date.now() ^ (Math.random() * 1e7)) & 0x7fffff);
+  }
+
+  function generatePracticePlanet() {
+    mode = 'sandbox';
+    activeCurated = null;
+    customSandbox = true;
+    labCustomPhysics = false;
+    syncModeUI();
+
+    const arch = PRACTICE_ARCHETYPES[Math.floor(Math.random() * PRACTICE_ARCHETYPES.length)];
+    const locked = Object.assign({}, Sim.DEFAULT_PARAMS, Manifest ? Manifest.LOCKED_PHYSICS : {}, {
+      archetype: arch,
+      strikes: 1,
+    });
+    syncUIFromParams(locked);
+    setPresetPillActive('faultline');
+
+    // Guarantee seed is strictly outside the 365 curated daily worlds (and has clean 3 mountain glaciers!)
+    let chosenSeed = pickNonCuratedPracticeSeed();
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const testP = Sim.generatePlanet(chosenSeed, locked);
+      const glacs = testP.glacierTiles || [];
+      if (glacs.length === 3 && glacs.every((g) => testP.elev[g] === 3)) break;
+      chosenSeed = pickNonCuratedPracticeSeed();
+    }
+    currentSeed = chosenSeed;
+    rebuildWorld(true);
   }
 
   function applyPreset(key) {
@@ -484,6 +644,7 @@
     currentDayNum = ((dayNum - 1) % total + total) % total + 1;
     activeCurated = Manifest.getDailyPlanet(currentDayNum);
     customSandbox = false;
+    labCustomPhysics = false;
     currentSeed = activeCurated.seed;
     const locked = Object.assign({}, Sim.DEFAULT_PARAMS, Manifest.LOCKED_PHYSICS, {
       archetype: activeCurated.arch,
@@ -491,6 +652,7 @@
     });
     syncUIFromParams(locked);
     setPresetPillActive('faultline');
+    syncModeUI();
     rebuildWorld(true);
   }
 
@@ -504,10 +666,18 @@
       elSurveyArch.textContent = ARCH_LABELS[activeCurated.arch] || activeCurated.arch;
       elSurveyPhysics.textContent = 'Locked · 1 Meteor';
       elSurveyLoad.textContent = usedCache ? `Instant (${loadMs.toFixed(1)} ms)` : `${Math.round(loadMs)} ms`;
+    } else if (!labCustomPhysics) {
+      elPlanetBadge.textContent = `Practice #${currentSeed % 10000}`;
+      elDayCounter.textContent = 'Free';
+      elDiffBadge.textContent = 'Practice';
+      elDiffBadge.className = 'diff-badge custom';
+      elSurveyArch.textContent = ARCH_LABELS[params.archetype] || params.archetype;
+      elSurveyPhysics.textContent = 'Locked · 1 Meteor';
+      elSurveyLoad.textContent = `${Math.round(loadMs)} ms`;
     } else {
       elPlanetBadge.textContent = `Custom #${currentSeed % 10000}`;
       elDayCounter.textContent = 'Lab';
-      elDiffBadge.textContent = 'Sandbox';
+      elDiffBadge.textContent = 'Lab';
       elDiffBadge.className = 'diff-badge custom';
       elSurveyArch.textContent = ARCH_LABELS[params.archetype] || params.archetype;
       elSurveyPhysics.textContent = 'Custom · 1 Meteor';
@@ -517,6 +687,213 @@
 
   function dailyLocked() {
     return mode === 'daily' && history.filter((h) => !h.isOptimal).length >= MAX_DAILY_RUNS;
+  }
+
+  function isTodayCurated() {
+    return !!(activeCurated && !customSandbox && currentDayNum === getTodayDayNum());
+  }
+
+  function canRevealAnswers() {
+    if (dailyLocked()) return true;
+    if (mode === 'sandbox') {
+      // Never let Practice mode spoil Today's unfinished Daily planet (unless Lab mode is explicitly on)
+      if (!labMode && isTodayCurated() && !isSavedDayComplete(getTodayDayNum())) return false;
+      return true;
+    }
+    return false;
+  }
+
+  function computeLifetimeStats() {
+    const days = dailyStore.days || {};
+    const completedNums = [];
+    let sumBest = 0;
+    let bestEver = 0;
+    let perfectCount = 0;
+    let firstImpactCount = 0;
+
+    for (const k of Object.keys(days)) {
+      const rec = days[k];
+      if (!rec || !rec.completed) continue;
+      const dn = Number(rec.dayNum || k);
+      if (Number.isFinite(dn)) completedNums.push(dn);
+      const bp = Number(rec.bestPct) || 0;
+      sumBest += bp;
+      if (bp > bestEver) bestEver = bp;
+      if (bp >= 99.95) perfectCount++;
+      if (rec.firstImpact) firstImpactCount++;
+    }
+
+    const doneSet = new Set(completedNums);
+    const todayNum = getTodayDayNum();
+    let streak = 0;
+    let cursor = doneSet.has(todayNum) ? todayNum : (doneSet.has(todayNum - 1) ? todayNum - 1 : -1);
+    while (cursor >= 1 && doneSet.has(cursor)) {
+      streak++;
+      cursor--;
+    }
+
+    return {
+      played: completedNums.length,
+      avgBest: completedNums.length > 0 ? sumBest / completedNums.length : 0,
+      bestEver,
+      perfectCount,
+      firstImpactCount,
+      streak,
+    };
+  }
+
+  function updateDailyRecordUI() {
+    if (!elRecStreak) return;
+    const st = computeLifetimeStats();
+    elRecStreak.textContent = `${st.streak}d`;
+    elRecPlayed.textContent = String(st.played);
+    elRecAvg.textContent = st.played > 0 ? `${st.avgBest.toFixed(1)}%` : '—';
+    elRecBest.textContent = st.played > 0 ? `${st.bestEver.toFixed(1)}%` : '—';
+  }
+
+  function persistCurrentDailyRuns() {
+    if (mode !== 'daily' || !activeCurated || customSandbox) return;
+    const playerRuns = history.filter((h) => !h.isOptimal);
+    if (playerRuns.length === 0) return;
+
+    let bestPct = 0;
+    for (const r of playerRuns) if (r.pct > bestPct) bestPct = r.pct;
+    const completed = playerRuns.length >= MAX_DAILY_RUNS;
+    const prev = dailyStore.days[String(currentDayNum)];
+
+    dailyStore.days[String(currentDayNum)] = {
+      dayNum: currentDayNum,
+      seed: activeCurated.seed,
+      completed,
+      completedAt: completed ? (prev && prev.completedAt ? prev.completedAt : Date.now()) : null,
+      bestPct,
+      firstImpact: playerRuns[0].pct >= 95.0,
+      runs: playerRuns.map((r) => ({
+        strikes: r.strikes.slice(),
+        score: r.score,
+        pct: r.pct,
+        stats: r.stats,
+      })),
+    };
+    saveDailyStore();
+    updateDailyRecordUI();
+  }
+
+  function tierEmoji(cls) {
+    if (cls === 'perfect') return '👑';
+    if (cls === 'apex') return '🔥';
+    if (cls === 'gold') return '🥇';
+    if (cls === 'silver') return '🥈';
+    if (cls === 'bronze') return '🥉';
+    return '🪨';
+  }
+
+  function makeProgressBlocks(pct) {
+    const filled = Math.max(0, Math.min(10, Math.round(pct / 10)));
+    if (pct >= 99.95) return '██████████';
+    return '▓'.repeat(filled) + '░'.repeat(10 - filled);
+  }
+
+  function buildShareText() {
+    const playerRuns = history.filter((h) => !h.isOptimal);
+    if (playerRuns.length === 0) return '';
+
+    let bestPct = -1;
+    let bestRun = playerRuns[0];
+    for (const r of playerRuns) {
+      if (r.pct > bestPct) {
+        bestPct = r.pct;
+        bestRun = r;
+      }
+    }
+    const tier = tierForPct(bestPct);
+    const lines = [];
+
+    if (activeCurated && !customSandbox) {
+      const pad = String(activeCurated.catalogNumber || activeCurated.day).padStart(3, '0');
+      const diffLabel = TIER_LABELS[activeCurated.tier] || activeCurated.tier;
+      lines.push(`☄️ TECTONIC IMPACT #${pad} · ${activeCurated.name}`);
+      lines.push(`${diffLabel} · ${bestPct.toFixed(1)}% ${tier.label} ${tierEmoji(tier.cls)}`);
+    } else {
+      lines.push(`☄️ TECTONIC IMPACT · Practice #${currentSeed % 10000}`);
+      lines.push(`${bestPct.toFixed(1)}% ${tier.label} ${tierEmoji(tier.cls)}`);
+    }
+
+    lines.push('');
+    playerRuns.forEach((r, i) => {
+      const st = r.stats || { calderasHit: 0, glaciersHit: 0 };
+      const icons = [];
+      if (st.calderasHit > 0) icons.push('🌋'.repeat(Math.min(4, st.calderasHit)));
+      if (st.glaciersHit > 0) icons.push('❄️'.repeat(Math.min(3, st.glaciersHit)));
+      const suffix = icons.length > 0 ? ' ' + icons.join('') : '';
+      const pctStr = r.pct.toFixed(1).padStart(5, ' ');
+      lines.push(`Run ${i + 1} ${makeProgressBlocks(r.pct)} ${pctStr}%${suffix}`);
+    });
+
+    const bs = bestRun.stats || { eruptedCount: 0, calderasHit: 0, calderasTotal: 4, glaciersHit: 0 };
+    lines.push('');
+    lines.push(`Best: ${bs.eruptedCount} plates · 🌋 ${bs.calderasHit}/${bs.calderasTotal} · ❄️ ${bs.glaciersHit}`);
+
+    const metaBits = [];
+    if (playerRuns[0].pct >= 95.0) metaBits.push('⚡ First Impact!');
+    const life = computeLifetimeStats();
+    if (mode === 'daily' && life.streak > 0) metaBits.push(`🔥 Streak: ${life.streak}d`);
+    if (metaBits.length > 0) lines.push(metaBits.join(' · '));
+
+    if (typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
+      lines.push(`${window.location.origin}${window.location.pathname}`);
+    }
+
+    return lines.join('\n');
+  }
+
+  function updateShareBoxUI() {
+    if (!elShareBox || !elSharePreview) return;
+    const playerRuns = history.filter((h) => !h.isOptimal);
+    if (playerRuns.length === 0) {
+      elShareBox.classList.add('hidden');
+      return;
+    }
+
+    let bestPct = 0;
+    for (const r of playerRuns) if (r.pct > bestPct) bestPct = r.pct;
+    const isFinishedDaily = dailyLocked();
+    const isPerfectEarly = bestPct >= 99.95;
+    const shouldShow = isFinishedDaily || isPerfectEarly || mode === 'sandbox';
+
+    if (!shouldShow) {
+      elShareBox.classList.add('hidden');
+      return;
+    }
+
+    elShareTitle.textContent = isPerfectEarly
+      ? '100% Perfect!'
+      : isFinishedDaily
+        ? (isTodayCurated() ? 'Daily Complete' : 'Planet Complete')
+        : 'Practice Result';
+    if (elFirstImpactBadge) {
+      elFirstImpactBadge.classList.toggle('hidden', !(playerRuns[0].pct >= 95.0));
+    }
+    elSharePreview.textContent = buildShareText();
+    elShareBox.classList.remove('hidden');
+  }
+
+  function updateUtcCountdown() {
+    if (!elUtcCountdown) return;
+    const liveToday = getTodayDayNum();
+    if (liveToday > bootTodayNum) {
+      elUtcCountdown.textContent = 'New Planet Ready!';
+      elUtcCountdown.classList.add('ready');
+      return;
+    }
+    elUtcCountdown.classList.remove('ready');
+    const now = new Date();
+    const nextUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    const remSec = Math.max(0, Math.floor((nextUtc - now.getTime()) / 1000));
+    const hh = String(Math.floor(remSec / 3600)).padStart(2, '0');
+    const mm = String(Math.floor((remSec % 3600) / 60)).padStart(2, '0');
+    const ss = String(remSec % 60).padStart(2, '0');
+    elUtcCountdown.textContent = `Next in ${hh}:${mm}:${ss}`;
   }
 
   function focusTile(tileIdx) {
@@ -569,8 +946,51 @@
       history = [];
       bestToppledMask = null;
       showGhostOverlay = false;
-      showHeatmap = mode === 'sandbox' ? showHeatmap : false;
+      showHeatmap = (mode === 'sandbox' && canRevealAnswers()) ? showHeatmap : false;
       autoRotateIdle = true;
+
+      // Restore persisted daily runs deterministically on reload / revisit!
+      if (mode === 'daily' && activeCurated && !customSandbox) {
+        const saved = getSavedDay(currentDayNum);
+        if (saved && saved.seed === activeCurated.seed && Array.isArray(saved.runs) && saved.runs.length > 0) {
+          for (const r of saved.runs) {
+            if (!Array.isArray(r.strikes) || r.strikes.length === 0) continue;
+            const res = Sim.runFullSim(planet, r.strikes, params);
+            const pct = Math.min(100, (res.score / Math.max(1e-6, solution.optimalScore)) * 100);
+            history.push({
+              strikes: r.strikes.slice(),
+              score: res.score,
+              pct,
+              isOptimal: false,
+              toppledMask: new Uint8Array(res.state.toppled),
+              stats: {
+                eruptedCount: res.eruptedCount,
+                calderasHit: res.calderasHit,
+                calderasTotal: (planet.calderaTiles || []).length,
+                glaciersHit: res.glaciersTriggered,
+                quenchedCount: res.quenchedCount,
+              },
+              simSnapshot: cloneSimSnapshot(res.state),
+            });
+          }
+          if (history.length > 0) {
+            const lastIdx = history.length - 1;
+            inspectingRunIdx = lastIdx;
+            simState = history[lastIdx].simSnapshot;
+            selectedStrikes = history[lastIdx].strikes.slice();
+            eruptAge.fill(1.0);
+            quenchAge.fill(1.0);
+            autoRotateIdle = false;
+            if (dailyLocked()) {
+              showHeatmap = true;
+              ensureFullHeatmap();
+              if (solution.optimalStrikes.length > 0) focusTile(solution.optimalStrikes[0]);
+            } else if (selectedStrikes.length > 0) {
+              focusTile(selectedStrikes[0]);
+            }
+          }
+        }
+      }
     }
     if (showHeatmap) ensureFullHeatmap();
     const loadMs = performance.now() - t0;
@@ -578,6 +998,7 @@
     updatePlanetHeaderUI(loadMs, usedCache);
     updateAnalyticsUI();
     updateHistoryUI();
+    updateDailyRecordUI();
     updateButtons();
   }
 
@@ -591,7 +1012,7 @@
 
   function updateButtons() {
     const locked = dailyLocked();
-    const canReveal = mode === 'sandbox' || locked;
+    const canReveal = canRevealAnswers();
     const hasAim = aimedTile >= 0 || (selectedStrikes.length === params.strikes && !simState);
     elBtnRun.disabled = running || meteorWaiting || locked || !hasAim;
     elBtnClear.disabled = running || meteorWaiting || (selectedStrikes.length === 0 && aimedTile < 0 && !simState && !showHeatmap && !showGhostOverlay && !(mode === 'sandbox' && history.length > 0));
@@ -727,12 +1148,13 @@
     const playerRuns = history.filter((h) => !h.isOptimal);
     if (playerRuns.length === 0) {
       elBestScore.textContent = '—';
-      elBestTier.textContent = mode === 'daily' ? `0 / ${MAX_DAILY_RUNS}` : 'Sandbox';
+      elBestTier.textContent = mode === 'daily' ? `0 / ${MAX_DAILY_RUNS}` : 'Practice';
       elBestTier.className = 'tier-badge';
       elHistory.innerHTML = '<div class="hist-empty">No meteor impacts yet on this planet.</div>';
       bestToppledMask = null;
       showGhostOverlay = false;
       updateRunStatsUI();
+      updateShareBoxUI();
       return;
     }
 
@@ -767,6 +1189,7 @@
       elHistory.appendChild(row);
     });
     updateRunStatsUI();
+    updateShareBoxUI();
   }
 
   function tileElev(idx, erupted) {
@@ -840,6 +1263,7 @@
         simSnapshot: cloneSimSnapshot(simState),
       });
       inspectingRunIdx = history.filter((h) => !h.isOptimal).length - 1;
+      persistCurrentDailyRuns();
       if (mode === 'daily' && dailyLocked()) {
         showHeatmap = true;
         ensureFullHeatmap();
@@ -898,7 +1322,8 @@
     simTickAcc = 0;
     eruptAge.fill(0);
     quenchAge.fill(0);
-    const meteorDur = speed === 2 ? 0.16 : speed <= 0.25 ? 0.55 : speed <= 0.5 ? 0.40 : 0.28;
+    // New 1x speed matches previous 0.5x pacing (0.40s meteor descent, 30 ticks/s)!
+    const meteorDur = speed >= 4 ? 0.16 : speed >= 2 ? 0.28 : speed <= 0.5 ? 0.55 : 0.40;
     meteorQueue = strikes.map((tile, idx) => ({
       tile,
       t: -idx * 0.08,
@@ -950,6 +1375,7 @@
   }, { passive: false });
 
   canvasWrap.addEventListener('pointerdown', (ev) => {
+    dismissOnboarding();
     if (audio) audio.unlock();
     canvasWrap.setPointerCapture(ev.pointerId);
     activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
@@ -1129,25 +1555,20 @@
   // UI Listeners
   elModeDaily.onclick = () => {
     mode = 'daily';
-    elModeDaily.classList.add('active');
-    elModeSandbox.classList.remove('active');
-    if (customSandbox || !activeCurated) {
-      loadCuratedDay(currentDayNum);
-    } else {
-      showHeatmap = dailyLocked();
-      if (showHeatmap) ensureFullHeatmap();
-      updateButtons();
-      updateHistoryUI();
-    }
+    syncModeUI();
+    bootTodayNum = getTodayDayNum();
+    loadCuratedDay(bootTodayNum);
   };
 
   elModeSandbox.onclick = () => {
-    mode = 'sandbox';
-    elModeSandbox.classList.add('active');
-    elModeDaily.classList.remove('active');
-    updateButtons();
-    updateHistoryUI();
+    generatePracticePlanet();
   };
+
+  if (elBtnNewPractice) {
+    elBtnNewPractice.onclick = () => {
+      generatePracticePlanet();
+    };
+  }
 
   document.querySelectorAll('.speed-btn').forEach((btn) => {
     btn.onclick = () => {
@@ -1168,6 +1589,53 @@
       if (!audio) return;
       audio.toggleMute();
       syncMuteUI();
+    };
+  }
+  if (elBtnLab) {
+    elBtnLab.onclick = () => {
+      labMode = !labMode;
+      syncLabUI();
+      updateButtons();
+    };
+  }
+  if (elBtnDismissOnboard) {
+    elBtnDismissOnboard.onclick = (ev) => {
+      ev.stopPropagation();
+      dismissOnboarding();
+    };
+  }
+  if (elBtnCopyResult) {
+    elBtnCopyResult.onclick = () => {
+      const txt = buildShareText();
+      if (!txt) return;
+      copyTextSafe(txt, (ok) => {
+        elBtnCopyResult.textContent = ok ? 'Copied to Clipboard!' : 'Text Selected — Press Ctrl+C';
+        elBtnCopyResult.classList.add('copied');
+        if (!ok && elSharePreview && window.getSelection) {
+          const range = document.createRange();
+          range.selectNodeContents(elSharePreview);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+        setTimeout(() => {
+          elBtnCopyResult.textContent = 'Copy Result';
+          elBtnCopyResult.classList.remove('copied');
+        }, 1900);
+      });
+    };
+  }
+  if (elUtcCountdown) {
+    elUtcCountdown.onclick = () => {
+      const liveToday = getTodayDayNum();
+      if (liveToday > bootTodayNum) {
+        bootTodayNum = liveToday;
+        mode = 'daily';
+        elModeDaily.classList.add('active');
+        elModeSandbox.classList.remove('active');
+        loadCuratedDay(liveToday);
+        updateUtcCountdown();
+      }
     };
   }
   if (elRenderGL) elRenderGL.onclick = () => setRendererMode(true);
@@ -1240,29 +1708,10 @@
     elBtnCopyAudio.onclick = () => {
       if (!audio) return;
       const payload = JSON.stringify(audio.getSettings(), null, 2);
-      const done = () => {
+      copyTextSafe(payload, () => {
         elBtnCopyAudio.textContent = 'Copied!';
         setTimeout(() => { elBtnCopyAudio.textContent = 'Copy Sound'; }, 1400);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(payload).then(done).catch(() => {
-          const ta = document.createElement('textarea');
-          ta.value = payload;
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-          done();
-        });
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = payload;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        done();
-      }
+      });
     };
   }
 
@@ -1349,54 +1798,41 @@
         null,
         2
       );
-      const done = () => {
+      copyTextSafe(payload, () => {
         elBtnCopyVisual.textContent = 'Copied!';
         setTimeout(() => { elBtnCopyVisual.textContent = 'Copy Settings'; }, 1400);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(payload).then(done).catch(() => {
-          const ta = document.createElement('textarea');
-          ta.value = payload;
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-          done();
-        });
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = payload;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        done();
-      }
+      });
     };
   }
 
   elBtnToday.onclick = () => {
     mode = 'daily';
-    elModeDaily.classList.add('active');
-    elModeSandbox.classList.remove('active');
-    loadCuratedDay(Manifest ? Math.max(1, Manifest.getUtcDayNumber()) : 1);
+    syncModeUI();
+    bootTodayNum = getTodayDayNum();
+    loadCuratedDay(bootTodayNum);
+    updateUtcCountdown();
   };
 
   elBtnPrevDay.onclick = () => {
+    if (!labMode) return;
     loadCuratedDay(currentDayNum - 1);
   };
 
   elBtnNextDay.onclick = () => {
+    if (!labMode) return;
     loadCuratedDay(currentDayNum + 1);
   };
 
   elBtnRandom.onclick = () => {
+    if (!labMode) {
+      generatePracticePlanet();
+      return;
+    }
     if (Manifest && !customSandbox) {
       const randDay = 1 + Math.floor(Math.random() * Manifest.TOTAL_DAYS);
       loadCuratedDay(randDay);
     } else {
-      currentSeed = ((Math.random() * 1e9) | 0) + 1;
-      rebuildWorld(true);
+      generatePracticePlanet();
     }
   };
 
@@ -1442,7 +1878,7 @@
   };
 
   elBtnHeatmap.onclick = () => {
-    if (mode === 'sandbox' || dailyLocked()) {
+    if (canRevealAnswers()) {
       showHeatmap = !showHeatmap;
       if (showHeatmap) {
         ensureFullHeatmap();
@@ -1453,7 +1889,7 @@
   };
 
   elBtnOptimal.onclick = () => {
-    if (mode === 'sandbox' || dailyLocked()) {
+    if (canRevealAnswers()) {
       startCascade(solution.optimalStrikes, true);
     }
   };
@@ -1643,8 +2079,9 @@
     }
 
     if (running && simState) {
-      simTickAcc += dt * 60 * Math.max(0.1, speed);
-      const steps = Math.min(4, Math.floor(simTickAcc));
+      // Base 1x = 30 ticks/s (previous 0.5x speed); 0.5x = 15, 2x = 60, 4x = 120 ticks/s
+      simTickAcc += dt * 30 * Math.max(0.1, speed);
+      const steps = Math.min(6, Math.floor(simTickAcc));
       simTickAcc -= steps;
       const isGL = useWebGL && !!glRenderer;
       for (let s = 0; s < steps && running; s++) {
@@ -1699,7 +2136,7 @@
               ash: ashSum / eruptedNow,
               chainStep: chainAudioStep,
               batchCount: eruptedNow,
-              speed,
+              speed: speed * 0.5,
             });
           }
         }
@@ -2435,5 +2872,9 @@
   resizeCanvas();
   if (Manifest) loadCuratedDay(currentDayNum);
   else rebuildWorld(true);
+  updateDailyRecordUI();
+  updateUtcCountdown();
+  setInterval(updateUtcCountdown, 1000);
+  initOnboardingToast();
   requestAnimationFrame(renderFrame);
 })();

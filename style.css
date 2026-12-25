@@ -12,6 +12,10 @@ html, body {
   line-height: 1.4;
 }
 
+body:not(.lab-open) .lab-only {
+  display: none !important;
+}
+
 .app {
   min-height: 100vh;
   display: grid;
@@ -224,6 +228,48 @@ html, body {
   display: none;
 }
 
+/* First-visit floating onboarding tip */
+.onboard-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 28px);
+  padding: 7px 12px 7px 14px;
+  border-radius: 99px;
+  background: rgba(11, 18, 29, 0.86);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(114, 174, 235, 0.34);
+  color: #e4f0fc;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 4;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.onboard-toast.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
+}
+
+.toast-close {
+  background: transparent;
+  border: 0;
+  color: #8ea9c4;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+
+.toast-close:hover {
+  color: #ffffff;
+}
+
 .stage-foot {
   display: flex;
   align-items: center;
@@ -277,6 +323,35 @@ html, body {
 
 .mute-btn.muted .ico-sound-off {
   display: inline-block;
+}
+
+.mute-btn.muted .ico-sound-off {
+  display: inline-block;
+}
+
+.lab-toggle-btn {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #141a24;
+  border: 1px solid #2b3545;
+  color: #7d92aa;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lab-toggle-btn:hover {
+  color: #cfe4fa;
+  border-color: #466080;
+}
+
+.lab-toggle-btn.active {
+  background: #1a2d42;
+  border-color: #4885c7;
+  color: #9ed4ff;
 }
 
 .renderer-badge {
@@ -346,6 +421,10 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.row-between.hidden {
+  display: none;
 }
 
 .section-label {
@@ -830,6 +909,113 @@ html, body {
   font-size: 12px;
 }
 
+/* Share Result Card */
+.share-box {
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1px solid #1d2938;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.share-box.hidden {
+  display: none;
+}
+
+.share-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #ffd573;
+}
+
+.first-impact-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: #2f2308;
+  border: 1px solid #e0a82e;
+  color: #ffe89e;
+}
+
+.first-impact-badge.hidden {
+  display: none;
+}
+
+.share-preview {
+  margin: 0;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: #080d14;
+  border: 1px solid #1c2838;
+  color: #c8daec;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: all;
+}
+
+.share-btn {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: linear-gradient(180deg, #b8521d 0%, #8f3a12 100%);
+  border-color: #f08843;
+  color: #fff6ee;
+  transition: filter 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.share-btn:hover {
+  filter: brightness(1.12);
+}
+
+.share-btn.copied {
+  background: linear-gradient(180deg, #1d7044 0%, #145432 100%);
+  border-color: #46c981;
+  color: #e6fff0;
+}
+
+/* Daily Record & UTC Countdown */
+.countdown-pill {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #8eb7e0;
+  background: #101b29;
+  border: 1px solid #223852;
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+
+.countdown-pill.ready {
+  background: #143021;
+  border-color: #369e66;
+  color: #8cf0b6;
+  cursor: pointer;
+}
+
+.record-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.record-grid .stat {
+  padding: 5px 6px;
+  text-align: center;
+}
+
+.record-grid .stat strong {
+  font-size: 12.5px;
+}
+
 /* Collapsible Fine-Tune Sliders */
 details.dev-lab {
   padding: 0;
@@ -940,7 +1126,11 @@ summary.dev-summary:hover {
 }
 
 @media (max-width: 920px) {
-  .app {
+  body:not(.lab-open) .lab-only {
+  display: none !important;
+}
+
+.app {
     grid-template-columns: 1fr;
   }
   .canvas-wrap {
