@@ -2,7 +2,7 @@
 
 A staged, part-by-part plan to take **Tectonic Impact** (our 3D geodesic Voronoi tectonic planet game) from prototype to live public deployment.
 
-**Current Status:** Parts 1, 2 & 3 implemented (verify live visuals in browser) · Next up: **Part 4 (Procedural Audio & Tactile Impact Juice)**.
+**Current Status:** Parts 1, 2 & 3 complete · Next up: **Part 4 (Procedural Audio & Tactile Impact Juice)**.
 
 ---
 
@@ -22,13 +22,12 @@ A staged, part-by-part plan to take **Tectonic Impact** (our 3D geodesic Voronoi
 
 ---
 
-## Part 3 — Full GPU Visual Upgrade (Pure WebGL2 Shaders) *(Implemented — Ready for Live Browser Inspection)*
+## Part 3 — Full GPU Visual Upgrade (Pure WebGL2 Shaders) *(Done)*
 **Goal:** Elevate the clean 3D Canvas prototype into a jaw-dropping, studio-grade 60 FPS GPU planetary showcase while keeping [sim.js](file:///home/lserfilippi/dailyslop/sim.js) as the exact deterministic physics brain (pure WebGL2, zero external runtime libraries, automatic Canvas 2D fallback).
-- Built pure WebGL2 HDR GPU renderer ([renderer_gl.js](file:///home/lserfilippi/dailyslop/renderer_gl.js)) wired into [main.js](file:///home/lserfilippi/dailyslop/main.js), [index.html](file:///home/lserfilippi/dailyslop/index.html), and [style.css](file:///home/lserfilippi/dailyslop/style.css) with automatic Canvas 2D fallback and `#renderer-badge` indicator.
-- **Sculpted 3D Geometry & PBR Shaders:** Beveled extruded Plains, terraced Hills, faceted granite Mountain peaks with alpine frost, Voronoi plate seam darkening, elevated icy **Mountain Glacier Lakes** with recessed glowing summit tarns, and raised obsidian **Super-Caldera** collars cradling churning molten gold magma pools.
-- **Live GPU State Texture (`256×3 RGBA32F`), Atmosphere & FX:** Directional magma fissures aligned with `faultX/Y/Z`, glossy wet quenched basalt on glacier floods, animated ocean bathymetry/ripples/foam, Rayleigh Fresnel halo + far-side eruption aurora, volumetric 3D ribbons (stretched shockwaves, amber fracture veins, cyan flood streams, optimal golden beacon), camera-facing billboard GPU particles (lava sparks, golden caldera geysers, steam puffs), and blazing meteor entry.
-- **2-Tier HDR Selective Bloom, ACES Tone Mapping & Picking:** MSAA offscreen scene FBO + half/quarter-res separable Gaussian bloom + ACES filmic composite, exact 3D Möller–Trumbore ray-triangle tile picking, adaptive mobile DPR/particle scaling, and `webglcontextlost`/`webglcontextrestored` recovery.
-- **Verification note:** Static syntax, DOM parity, GLSL ES 3.00 safety audit (zero inverted `smoothstep` or bare global refs), mock WebGL2 lifecycle, and `3/3` ray-pick tests pass. Live Chrome screenshot inspection awaits opening [index.html](file:///home/lserfilippi/dailyslop/index.html) (remote debugging was unavailable for the automated browser tool).
+- Built pure WebGL2 HDR GPU renderer ([renderer_gl.js](file:///home/lserfilippi/dailyslop/renderer_gl.js)) wired into [main.js](file:///home/lserfilippi/dailyslop/main.js), [index.html](file:///home/lserfilippi/dailyslop/index.html), and [style.css](file:///home/lserfilippi/dailyslop/style.css) with live `WebGL2 / Canvas 2D` switcher, Visual Lab tuning controls (`Copy Settings`), and `#renderer-badge` indicator.
+- **Stylized `Obsidian Night` Diorama & Multi-Level Terrain:** Dark obsidian palette (`bloom 0.70`) with 3-point sunlit + cool lunar shadow-side silhouette lighting, varied multi-height faceted Mountain ranges (`1.102–1.186`), terraced rolling Hills, crisp **Mountain Glacier Lakes** with recessed glowing summit tarns, and full-hexagon borderless churning molten lava **Super-Calderas**.
+- **Clean Idle Globe, Physics-Accurate Aiming & Spectacle:** **Twin Edge Arcs** directional fault glow, subtle idle rising caldera embers & glacier frost glints, terrain-hugging shockwaves/rings/veins (zero tall-mountain clipping), **Tap-to-Aim + Confirm** (`Drop Meteor` / `Space`) with scroll/pinch zoom and physics-accurate Glacier flood & Caldera blast previews, signature Super-Caldera golden double-shockwaves & Glacier frost-shatter/steam plumes, toggleable **Compare Best** footprint ghost, clickable **Run 1–4** aftermath inspection, and compact post-run event chips (`Plates · Calderas · Glaciers`).
+- **2-Tier HDR Selective Bloom, ACES Tone Mapping & Picking:** MSAA offscreen scene FBO + half/quarter-res separable Gaussian bloom (HDR & LDR/iGPU-tuned) + ACES filmic composite, exact 3D Möller–Trumbore ray-triangle picking at every zoom level, adaptive mobile DPR/particle scaling, and `webglcontextlost`/`webglcontextrestored` recovery.
 
 ---
 

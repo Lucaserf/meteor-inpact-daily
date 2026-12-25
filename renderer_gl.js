@@ -620,16 +620,22 @@ void main() {
   float ndv = max(0.0, dot(N, V));
   float fresnel = pow(max(1.0 - ndv, 1e-4), 3.2);
 
-  // Sculptural lighting controlled live by ambientAmt (Shadow Depth!)
+  // Sculptural lighting controlled live by ambientAmt (Shadow Depth!) + cool lunar rim for shadow-side readability
   float wrapSun = clamp((dot(N, L) + mix(0.18, 0.06, darkPal)) / (1.0 + mix(0.18, 0.06, darkPal)), 0.0, 1.0);
   vec3 fillDir = normalize(vec3(0.68, -0.30, 0.45));
   float coolFill = max(0.0, dot(N, fillDir));
+  vec3 moonDir = normalize(vec3(0.74, -0.46, 0.14));
+  float moonCatch = max(0.0, dot(N, moonDir));
+  float darkSide = 1.0 - smoothstep(0.0, 0.48, wrapSun);
   float rimAmt = pow(max(1.0 - ndv, 1e-4), 2.8) * max(0.0, dot(N, normalize(vec3(-0.35, 0.72, -0.20))));
-  vec3 ambCol = vec3(ambientAmt * 0.88, ambientAmt * 1.02, ambientAmt * 1.48);
+  float shadowSilhouette = pow(max(1.0 - ndv, 1e-4), 2.2) * darkSide;
+  vec3 ambCol = vec3(ambientAmt * 0.90, ambientAmt * 1.06, ambientAmt * 1.56);
   vec3 litEnv = ambCol
               + vec3(1.06, 0.98, 0.90) * wrapSun
-              + vec3(0.20, 0.34, 0.58) * coolFill * (0.14 + ambientAmt * 1.1)
-              + vec3(0.50, 0.74, 1.00) * rimAmt * (0.12 + 0.22 * atmoOn);
+              + vec3(0.20, 0.34, 0.58) * coolFill * (0.16 + ambientAmt * 1.15)
+              + vec3(0.22, 0.36, 0.62) * moonCatch * darkSide * (0.28 + 0.18 * darkPal)
+              + vec3(0.28, 0.48, 0.80) * shadowSilhouette * (0.24 + 0.14 * darkPal)
+              + vec3(0.50, 0.74, 1.00) * rimAmt * (0.14 + 0.22 * atmoOn);
 
   vec3 albedo = vec3(0.12);
   vec3 emission = vec3(0.0);
@@ -689,18 +695,6 @@ void main() {
       emission += vec3(1.6, 0.85, 0.22) * hitFlash * 0.85;
       specPow = 42.0; specStr = 0.20;
     }
-  }
-  // --- PART 5: SLEEK BEVELED CHARRED OBSIDIAN CALDERA LIP ---
-  else if (partId > 4.5) {
-    albedo = vec3(0.055, 0.048, 0.058);
-    float innerEdge = 1.0 - smoothstep(0.40, 0.50, radial);
-    if (isQuenched > 0.5) {
-      emission = vec3(0.18, 0.68, 0.88) * innerEdge * 0.48;
-    } else {
-      // Warm orange-red lava underglow illuminating the inner obsidian crater rim!
-      emission = vec3(1.85, 0.55, 0.08) * innerEdge * (0.72 + 0.28 * pulse) * mix(0.90, 1.50, isToppled);
-    }
-    specPow = 64.0; specStr = 0.34;
   }
   // --- PART 1 & 2: SCULPTURAL CRUST ---
   else {
@@ -838,29 +832,41 @@ void main() {
     emission += vec3(1.25, 0.50, 0.12) * nmRim * nearMiss * 0.46;
   }
 
-  // Prior-Best Footprint Ghost (subtle outline below bloom threshold)
-  if (uShowBestGhost > 0.5 && bestGhost > 0.5 && partId < 2.5) {
-    float gRim = smoothstep(0.80, 0.96, radial);
-    emission += vec3(0.58, 0.45, 0.14) * (gRim * 0.65);
+  // Prior-Best Footprint Ghost (clean, readable outline strictly below bloom threshold)
+  if (uShowBestGhost > 0.5 && bestGhost > 0.5 && partId < 4.5) {
+    float gRim = smoothstep(0.76, 0.96, radial);
+    albedo = mix(albedo, vec3(0.42, 0.33, 0.14), 0.22);
+    emission += vec3(0.56, 0.44, 0.15) * (gRim * 0.72 + 0.08);
   }
 
-  // Hover targeting rim (hv > 0.8) | Glacier Flood Warning (0.4 < hv < 0.8) | Super-Caldera Boost Preview (0.1 < hv < 0.4)
-  if (isHover > 0.80 && partId < 4.5) {
+  // Hover/Aim targeting rim:
+  //   hv > 0.90 = active aimed/hovered target | 0.68..0.90 = secondary hover cursor
+  //   0.42..0.68 = Glacier flood warning      | 0.22..0.42 = Caldera direct blast target
+  //   0.10..0.22 = Caldera pressurized/warm target
+  if (isHover > 0.90 && partId < 4.5) {
     float hRim = smoothstep(0.76, 0.96, radial);
     vec3 hCol = isGlacier > 0.5 ? vec3(0.48, 1.72, 2.25) : isCaldera > 0.5 ? vec3(2.55, 1.45, 0.35) : vec3(2.0, 1.82, 1.28);
     emission += hCol * (hRim * 1.05 + 0.10);
-  } else if (isHover > 0.40 && partId < 4.5) {
+  } else if (isHover > 0.68 && partId < 4.5) {
+    float hRim = smoothstep(0.82, 0.96, radial);
+    emission += vec3(0.85, 0.92, 1.05) * (hRim * 0.65);
+  } else if (isHover > 0.42 && partId < 4.5) {
     // Live pre-strike Glacier warning: these downhill valley tiles will be flooded & suppressed!
     float warnPulse = 0.55 + 0.45 * sin(uTime * 6.5 - radial * 4.0);
     float wRim = smoothstep(0.68, 0.96, radial);
     albedo = mix(albedo, vec3(0.10, 0.40, 0.58), 0.45 * warnPulse);
     emission += vec3(0.24, 1.15, 1.55) * (wRim * 0.72 + 0.14) * warnPulse;
-  } else if (isHover > 0.12 && partId < 4.5) {
-    // Live pre-strike Super-Caldera boost preview: plates blasted by this caldera's boosted eruption!
+  } else if (isHover > 0.22 && partId < 4.5) {
+    // Live pre-strike Super-Caldera direct eruption preview: plates blasted by this caldera's boosted eruption!
     float calPulse = 0.55 + 0.45 * sin(uTime * 5.8 - radial * 3.5);
     float cRim = smoothstep(0.70, 0.96, radial);
     albedo = mix(albedo, vec3(0.32, 0.14, 0.05), 0.35 * calPulse);
     emission += vec3(2.15, 1.05, 0.22) * (cRim * 0.62 + 0.10) * calPulse;
+  } else if (isHover > 0.10 && partId < 4.5) {
+    // Subtler pressurized/warm caldera preview (cap rattled, may need chain assist to erupt)
+    float calPulse = 0.55 + 0.45 * sin(uTime * 4.6 - radial * 3.0);
+    float cRim = smoothstep(0.76, 0.96, radial);
+    emission += vec3(1.15, 0.58, 0.14) * (cRim * 0.38 + 0.04) * calPulse;
   }
 
   // 3D Planetary Thermal Heatmap Overlay
@@ -1095,7 +1101,7 @@ void main() {
     return prog;
   }
 
-  // Build sculpted 3D planet geometry + CPU ray-triangle pick array
+  // Build sculpted 3D planet geometry + CPU ray-triangle pick array + real per-tile peak heights
   function buildPlanetGeometry(planet, params) {
     const MESH = planet.mesh;
     const useGlaciers = !!params.glacierQuench;
@@ -1103,6 +1109,8 @@ void main() {
 
     const verts = [];
     const pickTris = new Array(MESH.count);
+    const peakR = new Float32Array(MESH.count);
+    peakR.fill(1.0);
     for (let i = 0; i < MESH.count; i++) pickTris[i] = null;
 
     function pushVert(pos, colPos, norm, uv4, meta4, extra4) {
@@ -1285,6 +1293,7 @@ void main() {
         // Crisp crystalline faceted ice peak cradling a luminous sunken mirror summit tarn (height varies with range!)
         const lakeFrac = 0.52;
         const rimIceR = 1.106 + mtnProm * 0.036;
+        peakR[i] = rimIceR;
         const lakeR = rimIceR - 0.014;
         const colIceRim = 1.036;
         const colLakeR = 1.024;
@@ -1323,6 +1332,7 @@ void main() {
         }
       } else if (isCald) {
         // Full-hexagon borderless churning molten lava lake (gently concave inside the hex!)
+        peakR[i] = rimR;
         const lavaCenter = scaleVec(cn, rimR - 0.012);
         const colCenter = scaleVec(cn, colRimR + 0.002);
         for (let c = 0; c < nc; c++) {
@@ -1340,6 +1350,7 @@ void main() {
       } else if (eTier === 3) {
         // Varied multi-height faceted alpine peaks: low foothills (~1.104) -> mid peaks (~1.142) -> towering central spires (~1.186)!
         const apexR = 1.102 + mtnProm * 0.084;
+        peakR[i] = apexR;
         const jA = (hash01(i * 19.3 + 2.1) - 0.5) * 0.014;
         const jB = (hash01(i * 29.7 + 4.3) - 0.5) * 0.014;
         const apexDir = norm3(cn[0] + fu[0] * jA + fv[0] * jB,
@@ -1366,6 +1377,7 @@ void main() {
         const platR = eTier === 2 ? (1.056 + hillProm * 0.022) : 1.026;
         const colPlatR = eTier === 2 ? 1.014 : 1.008;
         const centerR = eTier === 2 ? platR + 0.005 : 1.027;
+        peakR[i] = centerR;
         const colCenter = scaleVec(cn, 1.006);
 
         for (let c = 0; c < nc; c++) {
@@ -1402,7 +1414,7 @@ void main() {
       pickTris[i] = new Float32Array(pickList);
     }
 
-    return { data: new Float32Array(verts), vertCount: verts.length / 21, pickTris };
+    return { data: new Float32Array(verts), vertCount: verts.length / 21, pickTris, peakR };
   }
 
   function create(canvas, MESH) {
@@ -1452,6 +1464,8 @@ void main() {
     let programs = {};
     let planetVAO = null, planetVBO = null, planetVertCount = 0;
     let pickTris = new Array(MESH.count);
+    let tilePeakR = new Float32Array(MESH.count);
+    tilePeakR.fill(1.025);
     let atmoVAO = null, atmoVBO = null, atmoIBO = null, atmoIdxCount = 0;
     let ribbonVAO = null, ribbonVBO = null;
     let partVAO = null, partVBO = null;
@@ -1466,14 +1480,96 @@ void main() {
     let fboBloomC = null, texBloomC = null, fboBloomD = null, texBloomD = null;
     let usingMSAA = false;
 
-    let cssW = 800, cssH = 500, camDist = 4.35;
+    let cssW = 800, cssH = 500, baseCamDist = 4.35, camDist = 4.35, lastZoomFactor = 1.0;
     const fovRad = (32 * Math.PI) / 180;
     let lastPlanetRef = null;
-    let lastParamsKey = '';
+    let lastMeshKey = '';
+    let lastPreviewKey = '';
     let glacierPreviews = new Map(); // glacierTile -> { edges, tiles }
     let calderaPreviews = new Map(); // calderaTile -> { targets, reach }
     const floodWarnMask = new Uint8Array(MESH.count);
-    const calderaWarnMask = new Uint8Array(MESH.count);
+    const calderaWarnMask = new Uint8Array(MESH.count); // 0=none, 1=warm, 2=direct crack
+
+    // Exact direct-strike energy estimate matching sim.js generation-0 physics for truthful previews!
+    function estimateDirectStrikeEnergy(planet, params, src, tg) {
+      const eCfg = (root.TectonicSim && root.TectonicSim.ELEV_CFG)
+        ? root.TectonicSim.ELEV_CFG
+        : { plainReach: 1.36, plainPower: 1.24, hillReach: 1.18, hillPower: 1.16, mtnReach: 1.0, mtnPower: 1.16, slopeDown: 0.44, slopeUp: 0.82, plainFlatBoost: 1.32 };
+      const useElev = !!params.elevationPhysics;
+      const useDir = !!params.directionalFaults;
+      const useGlac = !!params.glacierQuench;
+      const srcElev = planet.elev[src];
+
+      let maxR, power;
+      if (useGlac && planet.isGlacier[src]) {
+        maxR = params.blastRadius * 0.85;
+        power = params.blastPower * params.strikeBoost * 0.55;
+      } else {
+        const reachMult = useElev
+          ? (srcElev === 1 ? eCfg.plainReach : srcElev === 2 ? eCfg.hillReach : eCfg.mtnReach)
+          : 1.12;
+        const pwrBase = useElev
+          ? (srcElev === 1 ? eCfg.plainPower : srcElev === 2 ? eCfg.hillPower : eCfg.mtnPower)
+          : (0.75 + 0.35 * srcElev);
+        maxR = params.blastRadius * reachMult;
+        power = params.blastPower * params.strikeBoost * pwrBase;
+      }
+
+      if (tg.units > maxR) return 0;
+      const u = tg.units / maxR;
+      const falloff = Math.max(0.15, 1.0 - 0.78 * u * u);
+      const ashFactor = 1.0 - params.dampStrength * tg.ashDamp * 0.78;
+      const oceanFactor = 1.0 - params.oceanDamp * tg.oceanCross;
+      const dirMult = useDir ? (0.32 + 1.18 * tg.faultAlign * tg.faultAlign) : 1.0;
+
+      let topoMult = 1.0;
+      if (useElev) {
+        const deltaE = srcElev - planet.elev[tg.j];
+        if (deltaE > 0) topoMult = 1.0 + eCfg.slopeDown * deltaE;
+        else if (deltaE < 0) topoMult = 1.0 / (1.0 + eCfg.slopeUp * (-deltaE) * (-deltaE));
+        else if (srcElev === 1 && planet.elev[tg.j] === 1) topoMult = eCfg.plainFlatBoost;
+      }
+
+      return power * falloff * ashFactor * oceanFactor * dirMult * topoMult * 0.56;
+    }
+
+    function curTileSurfaceR(idx, simState) {
+      if (simState && (simState.toppled[idx] || simState.glacierRuptured[idx])) {
+        return 1.036;
+      }
+      return tilePeakR[idx] || 1.025;
+    }
+
+    // Smoothly drape ribbons & rings over local terrain peaks (zero tall-mountain clipping!)
+    function sampleTerrainR(ux, uy, uz, candidates, clearance, simState) {
+      let maxElev = 1.024;
+      if (candidates) {
+        for (let k = 0; k < candidates.length; k++) {
+          const t = candidates[k];
+          const tr = curTileSurfaceR(t, simState);
+          if (tr <= maxElev) continue;
+          const d = ux * MESH.nx[t] + uy * MESH.ny[t] + uz * MESH.nz[t];
+          if (d <= 0.952) continue;
+          const w = clamp((d - 0.952) / (0.992 - 0.952), 0, 1);
+          const s = w * w * (3 - 2 * w);
+          const eff = 1.024 + (tr - 1.024) * s;
+          if (eff > maxElev) maxElev = eff;
+        }
+      }
+      return maxElev + clearance;
+    }
+
+    function gatherLocalCandidates(planet, centerIdx, maxUnits) {
+      const list = [centerIdx];
+      const tgs = planet.waveTargets[centerIdx];
+      if (tgs) {
+        const lim = maxUnits + 1.25;
+        for (let k = 0; k < tgs.length; k++) {
+          if (tgs[k].units <= lim) list.push(tgs[k].j);
+        }
+      }
+      return list;
+    }
 
     function buildFeaturePreviews(planet, params) {
       glacierPreviews = new Map();
@@ -1721,6 +1817,7 @@ void main() {
     function uploadPlanetMesh(planet, params) {
       const built = buildPlanetGeometry(planet, params);
       pickTris = built.pickTris;
+      tilePeakR = built.peakR;
       planetVertCount = built.vertCount;
 
       if (!planetVAO) {
@@ -1757,7 +1854,7 @@ void main() {
         extColorFloat = gl.getExtension('EXT_color_buffer_float');
         hasHDR = !!extColorFloat;
         initGLResources();
-        if (lastPlanetRef) lastParamsKey = '';
+        if (lastPlanetRef) { lastMeshKey = ''; lastPreviewKey = ''; }
         contextLost = false;
       } catch (err) {
         console.warn('[TectonicGLRenderer] Restore failed:', err);
@@ -1774,7 +1871,8 @@ void main() {
       canvas.width = pw;
       canvas.height = ph;
       const aspect = cssW / cssH;
-      camDist = aspect >= 1.0 ? 4.35 : 4.35 / Math.max(0.68, aspect);
+      baseCamDist = aspect >= 1.0 ? 4.35 : 4.35 / Math.max(0.68, aspect);
+      camDist = baseCamDist * lastZoomFactor;
       if (!contextLost) buildFBOs(pw, ph);
     }
 
@@ -1813,7 +1911,7 @@ void main() {
       pushRibbonVert(b1x, b1y, b1z, col1[0], col1[1], col1[2], col1[3], u1, -1);
     }
 
-    function addGeodesicRing(centerIdx, angleRad, radiusScale, halfW, col, faultDir, dashed) {
+    function addGeodesicRing(centerIdx, angleRad, radiusOrClearance, halfW, col, faultDir, dashed, terrainOpts) {
       const cx = MESH.nx[centerIdx], cy = MESH.ny[centerIdx], cz = MESH.nz[centerIdx];
       let u, v;
       if (faultDir) {
@@ -1828,16 +1926,21 @@ void main() {
       const stretchU = faultDir ? 1.24 : 1.0;
       const stretchV = faultDir ? 0.74 : 1.0;
       const pts = new Array(segs + 1);
+      const useTerrain = !!(terrainOpts && terrainOpts.candidates);
+      const simState = terrainOpts ? terrainOpts.simState : null;
+      const candidates = useTerrain ? terrainOpts.candidates : null;
       for (let i = 0; i <= segs; i++) {
         const th = (i / segs) * Math.PI * 2;
         const ct = Math.cos(th), st = Math.sin(th);
         const lr = faultDir ? angleRad * Math.hypot(ct * stretchU, st * stretchV) : angleRad;
         const ca = Math.cos(lr), sa = Math.sin(lr);
-        pts[i] = [
-          (ca * cx + sa * (ct * u[0] + st * v[0])) * radiusScale,
-          (ca * cy + sa * (ct * u[1] + st * v[1])) * radiusScale,
-          (ca * cz + sa * (ct * u[2] + st * v[2])) * radiusScale,
-        ];
+        const ux = ca * cx + sa * (ct * u[0] + st * v[0]);
+        const uy = ca * cy + sa * (ct * u[1] + st * v[1]);
+        const uz = ca * cz + sa * (ct * u[2] + st * v[2]);
+        const r = useTerrain
+          ? sampleTerrainR(ux, uy, uz, candidates, radiusOrClearance, simState)
+          : radiusOrClearance;
+        pts[i] = [ux * r, uy * r, uz * r];
       }
       for (let i = 0; i < segs; i++) {
         if (dashed && (i % 2 === 1)) continue;
@@ -1845,9 +1948,11 @@ void main() {
       }
     }
 
-    function addGeodesicArc(iA, iB, rBase, rApex, halfW, colStart, colEnd, animTime, pulseSpeed) {
+    function addGeodesicArc(iA, iB, clearance, rApex, halfW, colStart, colEnd, animTime, pulseSpeed, simState, candidates) {
       const a = [MESH.nx[iA], MESH.ny[iA], MESH.nz[iA]];
       const b = [MESH.nx[iB], MESH.ny[iB], MESH.nz[iB]];
+      const rA = curTileSurfaceR(iA, simState) + clearance;
+      const rB = curTileSurfaceR(iB, simState) + clearance;
       const segs = 8;
       let prev = null;
       let prevC = null;
@@ -1857,8 +1962,13 @@ void main() {
         const py = a[1] + (b[1] - a[1]) * t;
         const pz = a[2] + (b[2] - a[2]) * t;
         const l = Math.hypot(px, py, pz) || 1;
-        const r = rBase + Math.sin(t * Math.PI) * rApex;
-        const cur = [(px / l) * r, (py / l) * r, (pz / l) * r];
+        const ux = px / l, uy = py / l, uz = pz / l;
+        let r = (rA + (rB - rA) * t) + Math.sin(t * Math.PI) * rApex;
+        if (candidates) {
+          const terrR = sampleTerrainR(ux, uy, uz, candidates, clearance * 0.9, simState);
+          if (terrR > r) r = terrR;
+        }
+        const cur = [ux * r, uy * r, uz * r];
         const wave = pulseSpeed > 0 ? (0.72 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t * 6.28 - animTime * pulseSpeed), 3.0)) : 1.0;
         const curC = [
           (colStart[0] + (colEnd[0] - colStart[0]) * t) * wave,
@@ -1900,50 +2010,57 @@ void main() {
       const tFrame0 = performance.now();
 
       const {
-        planet, simState, solution, params, quat, shakeMag, animTime,
-        hoverTile, selectedStrikes, history, bestToppledMask, showHeatmap,
-        isOptimalPreview, meteorQueue, sparks, eruptAge, quenchAge, visual,
+        planet, simState, solution, params, quat, zoomFactor, shakeMag, animTime,
+        hoverTile, aimedTile, selectedStrikes, history, bestToppledMask, showBestGhost,
+        showHeatmap, isOptimalPreview, meteorQueue, sparks, eruptAge, quenchAge, visual,
       } = scene;
       const vis = visual || DEFAULT_VISUAL;
+      lastZoomFactor = zoomFactor != null ? zoomFactor : 1.0;
+      camDist = baseCamDist * lastZoomFactor;
 
-      // Rebuild sculpted planet mesh only when planet or visual feature flags change
-      const pKey = `${planet.seed}|${planet.archetype}|${params.glacierQuench ? 1 : 0}|${params.superCalderas ? 1 : 0}`;
-      if (planet !== lastPlanetRef || pKey !== lastParamsKey) {
+      // Rebuild sculpted planet mesh only when geometry flags change; refresh previews when physics sliders change!
+      const meshKey = `${planet.seed}|${planet.archetype}|${params.glacierQuench ? 1 : 0}|${params.superCalderas ? 1 : 0}`;
+      const previewKey = `${meshKey}|${params.blastRadius}|${params.blastPower}|${params.strikeBoost}|${params.directionalFaults ? 1 : 0}|${params.elevationPhysics ? 1 : 0}|${params.dampStrength}|${params.oceanDamp}`;
+      if (planet !== lastPlanetRef || meshKey !== lastMeshKey) {
         uploadPlanetMesh(planet, params);
-        buildFeaturePreviews(planet, params);
-        lastPlanetRef = planet;
-        lastParamsKey = pKey;
+        lastMeshKey = meshKey;
       }
+      if (planet !== lastPlanetRef || previewKey !== lastPreviewKey) {
+        buildFeaturePreviews(planet, params);
+        lastPreviewKey = previewKey;
+      }
+      lastPlanetRef = planet;
 
-      // Compute which Glaciers & Super-Calderas are reached by the current hover tile (hover-only previews!)
+      // Active preview anchor: locked aimedTile takes priority over transient cursor hoverTile!
+      const activePreviewTile = (aimedTile != null && aimedTile >= 0) ? aimedTile : hoverTile;
+      const secondaryHoverTile = (aimedTile != null && aimedTile >= 0 && hoverTile >= 0 && hoverTile !== aimedTile) ? hoverTile : -1;
+
+      // Compute which Glaciers & Super-Calderas are meaningfully impacted by activePreviewTile (physics-accurate!)
       const useGlaciers = !!params.glacierQuench;
       const useCalderas = !!params.superCalderas;
-      const threatenedGlaciers = [];
-      const triggeredCalderas = [];
+      const threatenedGlaciers = []; // { tile, strong }
+      const triggeredCalderas = [];  // { tile, strong }
       floodWarnMask.fill(0);
       calderaWarnMask.fill(0);
-      if (hoverTile >= 0 && !showHeatmap) {
-        const e = planet.elev[hoverTile];
-        const eCfg = (root.TectonicSim && root.TectonicSim.ELEV_CFG)
-          ? root.TectonicSim.ELEV_CFG
-          : { plainReach: 1.36, hillReach: 1.18, mtnReach: 1.0 };
-        const reachMult = params.elevationPhysics
-          ? (e === 1 ? eCfg.plainReach : e === 2 ? eCfg.hillReach : eCfg.mtnReach)
-          : 1.12;
-        const maxR = params.blastRadius * reachMult;
-        const targets = planet.waveTargets[hoverTile] || [];
+      if (activePreviewTile >= 0 && !showHeatmap) {
+        const targets = planet.waveTargets[activePreviewTile] || [];
 
         if (useGlaciers) {
-          if (planet.isGlacier[hoverTile]) {
-            threatenedGlaciers.push(hoverTile);
+          if (planet.isGlacier[activePreviewTile]) {
+            threatenedGlaciers.push({ tile: activePreviewTile, strong: true });
           } else {
             for (let t = 0; t < targets.length; t++) {
               const tg = targets[t];
-              if (tg.units <= maxR && planet.isGlacier[tg.j]) threatenedGlaciers.push(tg.j);
+              if (!planet.isGlacier[tg.j]) continue;
+              const energy = estimateDirectStrikeEnergy(planet, params, activePreviewTile, tg);
+              const postS = planet.stress0[tg.j] + energy;
+              if (energy >= 0.14 && postS >= 0.72) {
+                threatenedGlaciers.push({ tile: tg.j, strong: postS >= 0.96 });
+              }
             }
           }
           for (let g = 0; g < threatenedGlaciers.length; g++) {
-            const prev = glacierPreviews.get(threatenedGlaciers[g]);
+            const prev = glacierPreviews.get(threatenedGlaciers[g].tile);
             if (prev) {
               for (let k = 0; k < prev.tiles.length; k++) floodWarnMask[prev.tiles[k]] = 1;
             }
@@ -1951,18 +2068,29 @@ void main() {
         }
 
         if (useCalderas) {
-          if (planet.isCaldera[hoverTile]) {
-            triggeredCalderas.push(hoverTile);
+          if (planet.isCaldera[activePreviewTile]) {
+            triggeredCalderas.push({ tile: activePreviewTile, strong: true });
           } else {
             for (let t = 0; t < targets.length; t++) {
               const tg = targets[t];
-              if (tg.units <= maxR && planet.isCaldera[tg.j]) triggeredCalderas.push(tg.j);
+              if (!planet.isCaldera[tg.j]) continue;
+              const energy = estimateDirectStrikeEnergy(planet, params, activePreviewTile, tg);
+              const postS = planet.stress0[tg.j] + energy;
+              if (energy >= 0.16 && postS >= 0.76) {
+                triggeredCalderas.push({ tile: tg.j, strong: postS >= 0.98 });
+              }
             }
           }
           for (let c = 0; c < triggeredCalderas.length; c++) {
-            const prev = calderaPreviews.get(triggeredCalderas[c]);
+            const item = triggeredCalderas[c];
+            const prev = calderaPreviews.get(item.tile);
             if (prev) {
-              for (let k = 0; k < prev.targets.length; k++) calderaWarnMask[prev.targets[k].tile] = 1;
+              const level = item.strong ? 2 : 1;
+              const lim = item.strong ? prev.targets.length : Math.min(6, prev.targets.length);
+              for (let k = 0; k < lim; k++) {
+                const tj = prev.targets[k].tile;
+                if (level > calderaWarnMask[tj]) calderaWarnMask[tj] = level;
+              }
             }
           }
         }
@@ -1971,7 +2099,7 @@ void main() {
       // 1. Update live RGBA32F GPU state texture
       const refBest = Math.max(1e-6, (solution && solution.bestSingleScore) || 1);
       const hasScores = !!(solution && solution.scoresByTile);
-      const showGhost = false; // Reset always returns the planet to pristine untouched visuals
+      const showGhost = !!(showBestGhost && bestToppledMask && !showHeatmap);
 
       for (let i = 0; i < MESH.count; i++) {
         const active = planet.active[i] === 1;
@@ -1990,9 +2118,11 @@ void main() {
           ? Math.pow(clamp(solution.scoresByTile[i] / refBest, 0, 1), 1.15)
           : -1.0;
         const gh = (active && showGhost && bestToppledMask[i]) ? 1 : 0;
-        const hv = (active && i === hoverTile) ? 1.0
+        const hv = (active && i === activePreviewTile) ? 1.0
+                 : (active && i === secondaryHoverTile) ? 0.78
                  : (active && floodWarnMask[i]) ? 0.55
-                 : (active && calderaWarnMask[i]) ? 0.25
+                 : (active && calderaWarnMask[i] === 2) ? 0.30
+                 : (active && calderaWarnMask[i] === 1) ? 0.16
                  : 0.0;
         const ea = (active && eruptAge) ? eruptAge[i] : 0;
 
@@ -2048,122 +2178,196 @@ void main() {
               farCount++;
             }
           }
-          // Glowing HDR geodesic shockwave ring hugging the globe!
+          // Terrain-hugging glowing HDR geodesic shockwave ring!
+          const wCands = gatherLocalCandidates(planet, wv.src, wv.maxR);
           addGeodesicRing(
             wv.src,
             wv.radius * MESH.avgAngleRad,
-            1.084,
+            0.022,
             0.018 + alpha * 0.022,
             [2.15, 0.96 + alpha * 0.55, 0.22, alpha * 0.92],
             showFault ? [planet.faultX[wv.src], planet.faultY[wv.src], planet.faultZ[wv.src]] : null,
-            false
+            false,
+            { candidates: wCands, simState }
           );
         }
       }
 
-      // Post-run fracture propagation veins (amber-gold) & bold glacier meltwater flood rivers (icy cyan!)
+      // Post-run fracture propagation veins (amber-gold), bold glacier flood rivers (icy cyan), & signature eruption rings!
       if (simState && !showHeatmap) {
         const acts = planet.activeIndices;
         for (let k = 0; k < acts.length; k++) {
           const i = acts[k];
           const par = simState.parentTile[i];
           if (simState.toppled[i] && par >= 0) {
-            addGeodesicArc(par, i, 1.072, 0.028, 0.0085,
-              [1.95, 1.08, 0.24, 0.72], [1.45, 0.56, 0.14, 0.58], animTime, 3.2);
+            addGeodesicArc(par, i, 0.022, 0.028, 0.0085,
+              [1.95, 1.08, 0.24, 0.72], [1.45, 0.56, 0.14, 0.58], animTime, 3.2, simState, null);
           }
           const fPar = simState.floodParent[i];
           if (simState.quenched[i] && fPar >= 0) {
-            addGeodesicArc(fPar, i, 1.082, 0.036, 0.0165,
-              [0.42, 2.15, 2.65, 0.96], [0.22, 1.38, 2.05, 0.85], animTime, 6.2);
+            addGeodesicArc(fPar, i, 0.026, 0.036, 0.0165,
+              [0.42, 2.15, 2.65, 0.96], [0.22, 1.38, 2.05, 0.85], animTime, 6.2, simState, null);
           }
-          // Expanding icy-cyan meltwater burst ring when a Glacier Lake ruptures!
+          // Signature Glacier Lake Rupture: double expanding frosty white-cyan burst rings!
           if (simState.glacierRuptured[i] && simState.quenchFlash[i] > 0.04) {
             const qf = simState.quenchFlash[i];
+            const gCands = gatherLocalCandidates(planet, i, 3.2);
             const rad = (1.0 - qf) * 3.2 * MESH.avgAngleRad;
-            addGeodesicRing(i, Math.max(0.05, rad), 1.092, 0.024 + qf * 0.018,
-              [0.35, 2.05, 2.55, qf * 0.95], null, false);
+            addGeodesicRing(i, Math.max(0.05, rad), 0.026, 0.024 + qf * 0.018,
+              [0.38, 2.10, 2.60, qf * 0.95], null, false, { candidates: gCands, simState });
+            addGeodesicRing(i, Math.max(0.04, rad * 0.64), 0.032, 0.016 + qf * 0.014,
+              [1.85, 2.65, 3.00, qf * 0.80], null, false, { candidates: gCands, simState });
+          }
+          // Signature Super-Caldera Awakening: dramatic molten gold-white double shockwave + momentary plume column!
+          if (useCalderas && planet.isCaldera[i] && simState.toppled[i] && eruptAge && eruptAge[i] > 0.001 && eruptAge[i] < 0.92) {
+            const u = eruptAge[i] / 0.92;
+            const fade = Math.pow(1.0 - u, 1.35);
+            const cCands = gatherLocalCandidates(planet, i, 2.8);
+            const outerAng = (0.10 + u * 2.55) * MESH.avgAngleRad;
+            const innerAng = (0.06 + u * 1.65) * MESH.avgAngleRad;
+            addGeodesicRing(i, outerAng, 0.028, 0.024 + fade * 0.026,
+              [2.85, 1.68, 0.34, fade * 0.95], null, false, { candidates: cCands, simState });
+            addGeodesicRing(i, innerAng, 0.034, 0.018 + fade * 0.018,
+              [3.40, 2.75, 1.15, fade * 0.85], null, false, { candidates: cCands, simState });
+            if (eruptAge[i] < 0.42) {
+              const pFade = 1.0 - eruptAge[i] / 0.42;
+              const n = [MESH.nx[i], MESH.ny[i], MESH.nz[i]];
+              const r0 = curTileSurfaceR(i, simState);
+              const r1 = r0 + 0.14 + (1.0 - pFade) * 0.22;
+              addBeamSegment(
+                [n[0] * r0, n[1] * r0, n[2] * r0],
+                [n[0] * r1, n[1] * r1, n[2] * r1],
+                0.055 * pFade, 0.012 * pFade,
+                [3.4, 2.3, 0.72, pFade * 0.92], [2.4, 0.78, 0.12, 0.0],
+                camRightObj
+              );
+            }
+          }
+        }
+        // Impact epicenter white-hot flash ring right after touchdown
+        for (const s of selectedStrikes) {
+          if (simState.toppled[s] && eruptAge && eruptAge[s] > 0.001 && eruptAge[s] < 0.44) {
+            const u = eruptAge[s] / 0.44;
+            const fade = (1.0 - u) * (1.0 - u);
+            const sCands = gatherLocalCandidates(planet, s, 1.6);
+            addGeodesicRing(s, (0.06 + u * 1.35) * MESH.avgAngleRad, 0.030, 0.024 * fade + 0.010,
+              [3.2, 2.45, 1.15, fade * 0.95], null, false, { candidates: sCands, simState });
           }
         }
       }
 
-      // Hover-ONLY Glacier Flood Warning (clean globe when idle — zero idle lines!)
+      // Aim/Hover-ONLY Glacier Flood Warning (clean globe when idle — zero idle lines!)
       if (useGlaciers && !showHeatmap && threatenedGlaciers.length > 0) {
         for (let g = 0; g < threatenedGlaciers.length; g++) {
-          const gTile = threatenedGlaciers[g];
+          const item = threatenedGlaciers[g];
+          const gTile = item.tile;
           const alreadyRuptured = !!(simState && simState.glacierRuptured[gTile]);
           const prev = glacierPreviews.get(gTile);
           if (!prev || alreadyRuptured) continue;
-          addGeodesicRing(gTile, 0.088 + 0.014 * Math.sin(animTime * 7.0), 1.132, 0.014,
-            [0.55, 2.25, 2.65, 0.95], null, false);
+          const str = item.strong ? 1.0 : 0.62;
+          addGeodesicRing(gTile, 0.088 + 0.014 * Math.sin(animTime * 7.0), curTileSurfaceR(gTile, simState) + 0.018, 0.014,
+            [0.55 * str, 2.25 * str, 2.65 * str, 0.95 * str], null, !item.strong);
           for (let eIdx = 0; eIdx < prev.edges.length; eIdx++) {
             const ed = prev.edges[eIdx];
-            const fade = 1.0 - (ed.depth - 1) * 0.16;
-            addGeodesicArc(ed.from, ed.to, 1.086, 0.034, 0.014 * fade,
-              [0.45, 2.05, 2.55, 0.90 * fade], [0.20, 1.25, 1.95, 0.72 * fade], animTime, 5.5);
+            const fade = (1.0 - (ed.depth - 1) * 0.16) * str;
+            addGeodesicArc(ed.from, ed.to, 0.024, 0.032, 0.014 * fade,
+              [0.45, 2.05, 2.55, 0.90 * fade], [0.20, 1.25, 1.95, 0.72 * fade], animTime, 5.5, simState, null);
           }
         }
       }
 
-      // Hover-ONLY Super-Caldera Boosted Eruption Preview (mirrors the glacier preview in molten gold-orange!)
+      // Aim/Hover-ONLY Super-Caldera Boosted Eruption Preview (distinguishes direct crack vs. pressurized hit!)
       if (useCalderas && !showHeatmap && triggeredCalderas.length > 0) {
         for (let c = 0; c < triggeredCalderas.length; c++) {
-          const cTile = triggeredCalderas[c];
+          const item = triggeredCalderas[c];
+          const cTile = item.tile;
           const alreadyToppled = !!(simState && simState.toppled[cTile]);
           const prev = calderaPreviews.get(cTile);
           if (!prev || alreadyToppled) continue;
-          // Pulsing molten-gold halo around the Super-Caldera + directional eruption reach ring!
-          addGeodesicRing(cTile, 0.090 + 0.015 * Math.sin(animTime * 6.5), 1.112, 0.015,
-            [2.65, 1.65, 0.35, 0.95], null, false);
-          addGeodesicRing(
-            cTile, prev.reach * MESH.avgAngleRad, 1.092, 0.011,
-            [2.35, 1.15, 0.22, 0.62],
-            showFault ? [planet.faultX[cTile], planet.faultY[cTile], planet.faultZ[cTile]] : null,
-            true
-          );
-          // Radiating fiery gold-orange eruption preview arcs into its primary blast targets!
-          const maxArcs = Math.min(8, prev.targets.length);
-          for (let k = 0; k < maxArcs; k++) {
-            const tg = prev.targets[k];
-            const fade = clamp(tg.weight / 1.15, 0.4, 1.0);
-            addGeodesicArc(cTile, tg.tile, 1.082, 0.036, 0.013 * fade,
-              [2.65, 1.55, 0.32, 0.90 * fade], [1.95, 0.65, 0.14, 0.70 * fade], animTime, 5.2);
+          const cCands = gatherLocalCandidates(planet, cTile, prev.reach);
+          if (item.strong) {
+            // Direct eruption: vivid molten gold halo, terrain-hugging reach ring, and fiery eruption arcs!
+            addGeodesicRing(cTile, 0.090 + 0.015 * Math.sin(animTime * 6.5), curTileSurfaceR(cTile, simState) + 0.020, 0.015,
+              [2.65, 1.65, 0.35, 0.95], null, false);
+            addGeodesicRing(
+              cTile, prev.reach * MESH.avgAngleRad, 0.024, 0.011,
+              [2.35, 1.15, 0.22, 0.62],
+              showFault ? [planet.faultX[cTile], planet.faultY[cTile], planet.faultZ[cTile]] : null,
+              true,
+              { candidates: cCands, simState }
+            );
+            const maxArcs = Math.min(8, prev.targets.length);
+            for (let k = 0; k < maxArcs; k++) {
+              const tg = prev.targets[k];
+              const fade = clamp(tg.weight / 1.15, 0.4, 1.0);
+              addGeodesicArc(cTile, tg.tile, 0.024, 0.036, 0.013 * fade,
+                [2.65, 1.55, 0.32, 0.90 * fade], [1.95, 0.65, 0.14, 0.70 * fade], animTime, 5.2, simState, cCands);
+            }
+          } else {
+            // Pressurized / rattled (thick cap holds on hit 1, may crack with chain assist): softer amber dashed cue
+            addGeodesicRing(cTile, 0.086 + 0.010 * Math.sin(animTime * 4.5), curTileSurfaceR(cTile, simState) + 0.018, 0.011,
+              [1.65, 0.92, 0.22, 0.72], null, true);
+            const maxArcs = Math.min(4, prev.targets.length);
+            for (let k = 0; k < maxArcs; k++) {
+              const tg = prev.targets[k];
+              addGeodesicArc(cTile, tg.tile, 0.022, 0.024, 0.008,
+                [1.55, 0.80, 0.18, 0.44], [1.15, 0.42, 0.10, 0.28], animTime, 3.6, simState, cCands);
+            }
           }
         }
       }
 
-      // Hover targeting ring & directional blast preview
-      if (hoverTile >= 0) {
-        const e = planet.elev[hoverTile];
+      // Active Aim / Hover targeting ring & terrain-hugging directional blast preview
+      if (activePreviewTile >= 0) {
+        const e = planet.elev[activePreviewTile];
         const eCfg = (root.TectonicSim && root.TectonicSim.ELEV_CFG)
           ? root.TectonicSim.ELEV_CFG
           : { plainReach: 1.36, hillReach: 1.18, mtnReach: 1.0 };
         const reachMult = params.elevationPhysics
           ? (e === 1 ? eCfg.plainReach : e === 2 ? eCfg.hillReach : eCfg.mtnReach)
           : 1.12;
-        const isHG = useGlaciers && planet.isGlacier[hoverTile];
-        const fDir = showFault ? [planet.faultX[hoverTile], planet.faultY[hoverTile], planet.faultZ[hoverTile]] : null;
+        const isLockedAim = (aimedTile != null && aimedTile === activePreviewTile);
+        const isHG = useGlaciers && planet.isGlacier[activePreviewTile];
+        const fDir = showFault ? [planet.faultX[activePreviewTile], planet.faultY[activePreviewTile], planet.faultZ[activePreviewTile]] : null;
+        const maxU = params.blastRadius * (isHG ? 0.85 : reachMult);
+        const pCands = gatherLocalCandidates(planet, activePreviewTile, maxU);
         addGeodesicRing(
-          hoverTile,
-          params.blastRadius * reachMult * MESH.avgAngleRad,
-          1.095,
-          0.010,
-          isHG ? [0.42, 1.75, 2.25, 0.78] : [1.85, 1.48, 0.72, 0.68],
+          activePreviewTile,
+          maxU * MESH.avgAngleRad,
+          0.024,
+          isLockedAim ? 0.012 : 0.010,
+          isHG ? [0.42, 1.75, 2.25, isLockedAim ? 0.88 : 0.75] : [1.95, 1.54, 0.74, isLockedAim ? 0.82 : 0.65],
           fDir,
-          true
+          true,
+          { candidates: pCands, simState }
         );
-        // Inner reticle ring
+        // Inner reticle ring floating cleanly above the tile's true peak!
+        const retPulse = isLockedAim ? (0.068 + 0.014 * Math.sin(animTime * 6.5)) : 0.068;
         addGeodesicRing(
-          hoverTile,
-          0.068,
-          1.118,
-          0.008,
-          isHG ? [0.65, 2.0, 2.4, 0.95] : [2.2, 2.0, 1.6, 0.92],
+          activePreviewTile,
+          retPulse,
+          curTileSurfaceR(activePreviewTile, simState) + 0.018,
+          isLockedAim ? 0.011 : 0.008,
+          isHG ? [0.65, 2.05, 2.45, 0.96] : isLockedAim ? [2.65, 2.15, 1.15, 0.98] : [2.2, 2.0, 1.6, 0.90],
           null,
           false
         );
       }
 
-      // Prior daily run strike pins
+      // Secondary cursor ring when aiming another locked tile
+      if (secondaryHoverTile >= 0) {
+        addGeodesicRing(
+          secondaryHoverTile,
+          0.064,
+          curTileSurfaceR(secondaryHoverTile, simState) + 0.016,
+          0.006,
+          [1.2, 1.35, 1.55, 0.55],
+          null,
+          true
+        );
+      }
+
+      // Prior daily run strike pins (lifted cleanly above real local peak!)
       const playerRuns = history.filter((h) => !h.isOptimal);
       let bestPct = -1;
       for (const h of playerRuns) if (h.pct > bestPct) bestPct = h.pct;
@@ -2171,18 +2375,19 @@ void main() {
         const isBest = h.pct === bestPct;
         for (const s of h.strikes) {
           addGeodesicRing(
-            s, isBest ? 0.064 : 0.044, 1.115, isBest ? 0.011 : 0.007,
+            s, isBest ? 0.064 : 0.044, curTileSurfaceR(s, simState) + 0.016, isBest ? 0.011 : 0.007,
             isBest ? [2.15, 1.68, 0.36, 0.95] : [1.1, 1.25, 1.45, 0.65],
             null, false
           );
         }
       }
 
-      // Active selected strike pulsing ring
+      // Active selected strike pulsing ring (during run / aftermath / optimal preview)
       const pulse = 0.5 + 0.5 * Math.sin(animTime * 5.0);
       for (const s of selectedStrikes) {
+        if (s === aimedTile) continue; // already drawn with locked reticle above
         addGeodesicRing(
-          s, 0.072 + pulse * 0.02, 1.125, 0.010,
+          s, 0.072 + pulse * 0.02, curTileSurfaceR(s, simState) + 0.022, 0.010,
           isOptimalPreview ? [2.4, 2.0, 0.45, 0.95] : [1.9, 1.9, 1.9, 0.9],
           null, false
         );
@@ -2192,13 +2397,14 @@ void main() {
       if (showHeatmap && solution && solution.optimalStrikes) {
         for (const s of solution.optimalStrikes) {
           const n = [MESH.nx[s], MESH.ny[s], MESH.nz[s]];
-          const pBase = [n[0] * 1.06, n[1] * 1.06, n[2] * 1.06];
-          const pMid = [n[0] * 1.26, n[1] * 1.26, n[2] * 1.26];
-          const pTop = [n[0] * 1.44, n[1] * 1.44, n[2] * 1.44];
+          const baseH = curTileSurfaceR(s, simState);
+          const pBase = [n[0] * (baseH + 0.01), n[1] * (baseH + 0.01), n[2] * (baseH + 0.01)];
+          const pMid = [n[0] * (baseH + 0.22), n[1] * (baseH + 0.22), n[2] * (baseH + 0.22)];
+          const pTop = [n[0] * (baseH + 0.42), n[1] * (baseH + 0.42), n[2] * (baseH + 0.42)];
           addBeamSegment(pBase, pMid, 0.036, 0.022, [2.6, 2.05, 0.48, 0.92], [2.4, 1.85, 0.42, 0.62], camRightObj);
           addBeamSegment(pMid, pTop, 0.022, 0.006, [2.4, 1.85, 0.42, 0.62], [2.2, 1.65, 0.38, 0.08], camRightObj);
           // Halo crown flare around beacon tip
-          addGeodesicRing(s, 0.088 + pulse * 0.015, 1.40, 0.014, [2.6, 2.1, 0.6, 0.85], null, false);
+          addGeodesicRing(s, 0.088 + pulse * 0.015, baseH + 0.38, 0.014, [2.6, 2.1, 0.6, 0.85], null, false);
         }
       }
 
@@ -2209,7 +2415,7 @@ void main() {
           const m = meteorQueue[i];
           if (m.t < 0) continue;
           const u = clamp(m.t / m.dur, 0, 1);
-          const targetAlt = 1.08;
+          const targetAlt = curTileSurfaceR(m.tile, null) + 0.012;
           const alt = 2.30 - (2.30 - targetAlt) * (u * u);
           const tailAlt = Math.min(2.65, alt + 0.46);
           const n = [MESH.nx[m.tile], MESH.ny[m.tile], MESH.nz[m.tile]];
@@ -2225,8 +2431,68 @@ void main() {
       if (showHeatmap && solution && solution.optimalStrikes) {
         for (const s of solution.optimalStrikes) {
           const n = [MESH.nx[s], MESH.ny[s], MESH.nz[s]];
-          pushParticle(n[0] * 1.40, n[1] * 1.40, n[2] * 1.40, 0.13 + pulse * 0.03, 3.2, 2.4, 0.72, 0.95);
-          pushParticle(n[0] * 1.40, n[1] * 1.40, n[2] * 1.40, 0.065, 3.6, 3.2, 2.1, 1.0);
+          const tipH = curTileSurfaceR(s, simState) + 0.38;
+          pushParticle(n[0] * tipH, n[1] * tipH, n[2] * tipH, 0.13 + pulse * 0.03, 3.2, 2.4, 0.72, 0.95);
+          pushParticle(n[0] * tipH, n[1] * tipH, n[2] * tipH, 0.065, 3.6, 3.2, 2.1, 1.0);
+        }
+      }
+
+      // Subtle Idle Life on Landmarks: lazy rising lava embers over Super-Calderas & shimmering frost mist over Glacier Lakes!
+      if (!showHeatmap) {
+        if (useCalderas && planet.calderaTiles) {
+          const cList = planet.calderaTiles;
+          for (let ci = 0; ci < cList.length; ci++) {
+            const idx = cList[ci];
+            if (simState && simState.quenched[idx]) continue;
+            const nx = MESH.nx[idx], ny = MESH.ny[idx], nz = MESH.nz[idx];
+            const ref = Math.abs(ny) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+            const tu = norm3(ref[1] * nz - ref[2] * ny, ref[2] * nx - ref[0] * nz, ref[0] * ny - ref[1] * nx);
+            const tv = cross3(nx, ny, nz, tu[0], tu[1], tu[2]);
+            const baseH = curTileSurfaceR(idx, simState) - 0.004;
+            const awake = !!(simState && simState.toppled[idx]);
+            const nMotes = awake ? 6 : 5;
+            for (let m = 0; m < nMotes; m++) {
+              const seed = idx * 19.7 + m * 7.31;
+              const spd = (awake ? 0.42 : 0.24) + hash01(seed) * 0.14;
+              const phase = (animTime * spd + hash01(seed + 4.1)) % 1.0;
+              const ang = hash01(seed + 9.2) * Math.PI * 2 + animTime * (0.45 + 0.25 * (m % 2));
+              const radOff = (0.015 + hash01(seed + 13.7) * 0.052) * (0.7 + 0.45 * phase);
+              const alt = baseH + phase * (awake ? 0.14 : 0.095);
+              const px = nx * alt + (tu[0] * Math.cos(ang) + tv[0] * Math.sin(ang)) * radOff;
+              const py = ny * alt + (tu[1] * Math.cos(ang) + tv[1] * Math.sin(ang)) * radOff;
+              const pz = nz * alt + (tu[2] * Math.cos(ang) + tv[2] * Math.sin(ang)) * radOff;
+              const a = Math.sin(phase * Math.PI) * (awake ? 0.85 : 0.66);
+              const sz = (0.014 + hash01(seed + 18.3) * 0.012) * (1.15 - 0.55 * phase);
+              const hot = 1.0 - phase * 0.45;
+              pushParticle(px, py, pz, sz, 2.75 * hot, 1.35 * hot, 0.24 * hot, a);
+            }
+          }
+        }
+        if (useGlaciers && planet.glacierTiles) {
+          const gList = planet.glacierTiles;
+          for (let gi = 0; gi < gList.length; gi++) {
+            const idx = gList[gi];
+            if (simState && simState.glacierRuptured[idx]) continue;
+            const nx = MESH.nx[idx], ny = MESH.ny[idx], nz = MESH.nz[idx];
+            const ref = Math.abs(ny) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+            const tu = norm3(ref[1] * nz - ref[2] * ny, ref[2] * nx - ref[0] * nz, ref[0] * ny - ref[1] * nx);
+            const tv = cross3(nx, ny, nz, tu[0], tu[1], tu[2]);
+            const baseH = curTileSurfaceR(idx, simState) + 0.004;
+            for (let m = 0; m < 4; m++) {
+              const seed = idx * 23.1 + m * 11.7;
+              const spd = 0.16 + hash01(seed) * 0.10;
+              const phase = (animTime * spd + hash01(seed + 2.9)) % 1.0;
+              const ang = hash01(seed + 6.4) * Math.PI * 2 - animTime * 0.32;
+              const radOff = (0.018 + hash01(seed + 15.1) * 0.044) * (0.85 + 0.35 * phase);
+              const alt = baseH + phase * 0.070;
+              const px = nx * alt + (tu[0] * Math.cos(ang) + tv[0] * Math.sin(ang)) * radOff;
+              const py = ny * alt + (tu[1] * Math.cos(ang) + tv[1] * Math.sin(ang)) * radOff;
+              const pz = nz * alt + (tu[2] * Math.cos(ang) + tv[2] * Math.sin(ang)) * radOff;
+              const a = Math.sin(phase * Math.PI) * 0.46;
+              const sz = 0.014 + hash01(seed + 21.3) * 0.012;
+              pushParticle(px, py, pz, sz, 0.95, 2.05, 2.45, a);
+            }
+          }
         }
       }
 
@@ -2464,14 +2730,15 @@ void main() {
     }
 
     // Exact 3D Möller-Trumbore ray-triangle picking in planet object space!
-    function pickTile(cssX, cssY, quat, planet) {
+    function pickTile(cssX, cssY, quat, planet, zoomFactor) {
       if (contextLost || !planet) return -1;
+      const effCamDist = baseCamDist * (zoomFactor != null ? zoomFactor : lastZoomFactor);
       const nx = (cssX / cssW) * 2.0 - 1.0;
       const ny = 1.0 - (cssY / cssH) * 2.0;
       const aspect = cssW / cssH;
       const tanHalfY = Math.tan(fovRad * 0.5);
       const dirView = norm3(nx * aspect * tanHalfY, ny * tanHalfY, -1.0);
-      const origView = [0, 0, camDist];
+      const origView = [0, 0, effCamDist];
 
       const rayOrig = qRotateInv(quat, origView[0], origView[1], origView[2]);
       const rayDir = qRotateInv(quat, dirView[0], dirView[1], dirView[2]);
@@ -2531,6 +2798,7 @@ void main() {
       resize,
       render,
       pickTile,
+      getTilePeakRadius: (idx, isErupted) => (isErupted ? 1.036 : (tilePeakR[idx] || 1.025)),
       getMaxParticles: () => maxParticleCap,
     };
   }

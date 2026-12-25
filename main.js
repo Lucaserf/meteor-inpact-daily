@@ -87,6 +87,8 @@
   const elBtnRecompute = document.getElementById('btn-recompute');
   const elBestScore = document.getElementById('best-score');
   const elBestTier = document.getElementById('best-tier');
+  const elBtnGhost = document.getElementById('btn-ghost');
+  const elRunStats = document.getElementById('run-stats');
   const elHistory = document.getElementById('history-list');
 
   const elTwistFaults = document.getElementById('twist-faults');
@@ -267,8 +269,8 @@
   let visual = Object.assign(
     {},
     (window.TectonicGLRenderer && window.TectonicGLRenderer.DEFAULT_VISUAL) || {
-      exposure: 0.78, ambient: 0.065, bloomAmt: 0.36, faultIntensity: 0.75, darkPalette: 0.85,
-      veinStyle: 0, bloomOn: true, rockDetail: false, hexBevels: true, atmoOn: true, snowCaps: true, coastGlow: true,
+      exposure: 0.78, ambient: 0.065, bloomAmt: 0.70, faultIntensity: 0.85, darkPalette: 0.85,
+      veinStyle: 4, bloomOn: true, rockDetail: false, hexBevels: true, atmoOn: true, snowCaps: true, coastGlow: true,
     }
   );
 
@@ -277,11 +279,15 @@
   let simState = null;
   let running = false;
   let showHeatmap = false;
+  let showGhostOverlay = false;
   let isOptimalPreview = false;
 
   let selectedStrikes = [];
+  let aimedTile = -1;
   let hoverTile = -1;
-  let history = []; // [{ strikes, score, pct, isOptimal, toppledMask }]
+  let history = []; // [{ strikes, score, pct, isOptimal, toppledMask, stats, simSnapshot }]
+  let inspectingRunIdx = -1;
+  let lastOptimalStats = null;
   let bestToppledMask = null; // diagnostic ghost footprint of best run so far!
 
   // Camera state
@@ -290,11 +296,17 @@
   let velYaw = 0;
   let velPitch = 0;
   let autoRotateIdle = true;
+  let zoomFactor = 1.0;
+  let targetZoomFactor = 1.0;
 
   let dragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
   let dragDist = 0;
+  const activePointers = new Map();
+  let pinchStartDist = 0;
+  let pinchStartZoom = 1.0;
+  let wasPinching = false;
 
   let meteorQueue = [];
   let meteorWaiting = false;
@@ -514,11 +526,15 @@
 
     simState = null;
     selectedStrikes = [];
+    aimedTile = -1;
+    inspectingRunIdx = -1;
+    lastOptimalStats = null;
     eruptAge.fill(0);
     quenchAge.fill(0);
     if (resetHistory) {
       history = [];
       bestToppledMask = null;
+      showGhostOverlay = false;
       showHeatmap = mode === 'sandbox' ? showHeatmap : false;
       autoRotateIdle = true;
     }
@@ -542,11 +558,16 @@
   function updateButtons() {
     const locked = dailyLocked();
     const canReveal = mode === 'sandbox' || locked;
-    elBtnRun.disabled = running || meteorWaiting || locked || selectedStrikes.length !== params.strikes;
-    elBtnClear.disabled = running || meteorWaiting || (selectedStrikes.length === 0 && !simState && !showHeatmap && !(mode === 'sandbox' && history.length > 0));
+    const hasAim = aimedTile >= 0 || (selectedStrikes.length === params.strikes && !simState);
+    elBtnRun.disabled = running || meteorWaiting || locked || !hasAim;
+    elBtnClear.disabled = running || meteorWaiting || (selectedStrikes.length === 0 && aimedTile < 0 && !simState && !showHeatmap && !showGhostOverlay && !(mode === 'sandbox' && history.length > 0));
     elBtnHeatmap.disabled = !canReveal;
     elBtnHeatmap.textContent = showHeatmap ? 'Hide Heatmap' : 'Heatmap';
     elBtnOptimal.disabled = running || meteorWaiting || !canReveal;
+    if (elBtnGhost) {
+      elBtnGhost.disabled = !bestToppledMask;
+      elBtnGhost.classList.toggle('active', !!(showGhostOverlay && bestToppledMask));
+    }
 
     if (meteorWaiting) {
       elHint.textContent = 'Meteorite incoming...';
@@ -555,17 +576,117 @@
         ? 'Replaying 100% optimal impact — follow the glowing fracture veins!'
         : 'Seismic waves propagating — watch out for ruptured glacier meltwater floods!';
     } else if (locked) {
-      elHint.textContent = 'Daily runs complete — inspect the thermal heatmap or play 100%.';
+      elHint.textContent = 'Daily runs complete — click Runs 1–4 to inspect, view Heatmap, or Play 100%.';
+    } else if (aimedTile >= 0) {
+      elHint.textContent = 'Target locked — tap it again, click Drop Meteor, or press Space to fire (drag to inspect).';
+    } else if (inspectingRunIdx >= 0 && simState && simState.done) {
+      elHint.textContent = `Inspecting Run ${inspectingRunIdx + 1} aftermath — glowing rims almost cracked! Tap crust to aim next strike.`;
     } else if (simState && simState.done) {
-      elHint.textContent = 'Glowing pulsing rims almost cracked! Tap anywhere to try your next strike (or Reset to see best footprint).';
+      elHint.textContent = 'Glowing pulsing rims almost cracked! Click any Run to inspect, or tap crust to aim your next strike.';
     } else if (selectedStrikes.length < params.strikes) {
       const rem = params.strikes - selectedStrikes.length;
       elHint.textContent = rem === 1
-        ? 'Drag to orbit · Tap crust to drop meteorite (avoid cracking blue Glacier Lakes!).'
-        : `Drag to orbit · Tap ${rem} crust plates to drop meteorites.`;
+        ? 'Drag to orbit · Scroll to zoom · Tap any crust plate to aim.'
+        : `Drag to orbit · Scroll to zoom · Tap ${rem} crust plates to aim.`;
     } else {
-      elHint.textContent = 'Press Drop Meteor to launch the cascade.';
+      elHint.textContent = 'Press Drop Meteor or Space to launch the cascade.';
     }
+  }
+
+  function updateRunStatsUI() {
+    if (!elRunStats) return;
+    const playerRuns = history.filter((h) => !h.isOptimal);
+    let stats = null;
+    let tagHtml = '';
+
+    if (isOptimalPreview && lastOptimalStats) {
+      stats = lastOptimalStats;
+      tagHtml = '<span class="run-chip optimal-tag">100% Optimal</span>';
+    } else if (inspectingRunIdx >= 0 && playerRuns[inspectingRunIdx]) {
+      stats = playerRuns[inspectingRunIdx].stats;
+      tagHtml = `<span class="run-chip"><strong>Run ${inspectingRunIdx + 1}</strong></span>`;
+    } else if (playerRuns.length > 0) {
+      const latest = playerRuns[playerRuns.length - 1];
+      stats = latest.stats;
+      tagHtml = `<span class="run-chip"><strong>Run ${playerRuns.length}</strong></span>`;
+    }
+
+    if (!stats) {
+      elRunStats.innerHTML = '';
+      elRunStats.classList.add('hidden');
+      return;
+    }
+
+    const parts = [tagHtml];
+    parts.push(`<span class="run-chip"><strong>${stats.eruptedCount}</strong> Plates</span>`);
+    if (params.superCalderas && stats.calderasTotal > 0) {
+      const cls = stats.calderasHit > 0 ? 'run-chip caldera-hit' : 'run-chip';
+      parts.push(`<span class="${cls}"><strong>${stats.calderasHit}/${stats.calderasTotal}</strong> Calderas</span>`);
+    }
+    if (params.glacierQuench) {
+      if (stats.glaciersHit > 0) {
+        const lbl = stats.glaciersHit === 1 ? 'Glacier Flooded' : 'Glaciers Flooded';
+        parts.push(`<span class="run-chip glacier-hit"><strong>${stats.glaciersHit}</strong> ${lbl}</span>`);
+      } else {
+        parts.push('<span class="run-chip glacier-ok"><strong>0</strong> Glaciers</span>');
+      }
+    }
+    elRunStats.innerHTML = parts.join('');
+    elRunStats.classList.remove('hidden');
+  }
+
+  function cloneSimSnapshot(st) {
+    return {
+      planet: st.planet,
+      params: st.params,
+      stress: new Float32Array(st.stress),
+      stressPeak: new Float32Array(st.stressPeak),
+      toppled: new Uint8Array(st.toppled),
+      toppleTick: new Int16Array(st.toppleTick),
+      parentTile: new Int16Array(st.parentTile),
+      lastHitBy: new Int16Array(st.lastHitBy),
+      hitFlash: new Float32Array(MESH.count),
+      glacierRuptured: new Uint8Array(st.glacierRuptured),
+      quenched: new Uint8Array(st.quenched),
+      quenchFlash: new Float32Array(MESH.count),
+      floodParent: new Int16Array(st.floodParent),
+      floodQueue: [],
+      quenchedCount: st.quenchedCount,
+      glaciersTriggered: st.glaciersTriggered,
+      waves: [],
+      tick: st.tick,
+      maxTicks: st.maxTicks,
+      done: true,
+    };
+  }
+
+  function inspectRun(playerIdx) {
+    if (running || meteorWaiting) return;
+    const playerRuns = history.filter((h) => !h.isOptimal);
+    const h = playerRuns[playerIdx];
+    if (!h) return;
+
+    if (inspectingRunIdx === playerIdx && simState && !isOptimalPreview) {
+      // Toggle inspection off back to clean planet
+      inspectingRunIdx = -1;
+      simState = null;
+      selectedStrikes = [];
+      aimedTile = -1;
+      eruptAge.fill(0);
+      quenchAge.fill(0);
+    } else {
+      inspectingRunIdx = playerIdx;
+      aimedTile = -1;
+      isOptimalPreview = false;
+      showHeatmap = false;
+      simState = h.simSnapshot;
+      selectedStrikes = h.strikes.slice();
+      eruptAge.fill(1.0);
+      quenchAge.fill(1.0);
+      if (h.strikes.length > 0) focusTile(h.strikes[0]);
+    }
+    updateHistoryUI();
+    updateButtons();
   }
 
   function updateHistoryUI() {
@@ -576,6 +697,8 @@
       elBestTier.className = 'tier-badge';
       elHistory.innerHTML = '<div class="hist-empty">No meteor impacts yet on this planet.</div>';
       bestToppledMask = null;
+      showGhostOverlay = false;
+      updateRunStatsUI();
       return;
     }
 
@@ -596,11 +719,20 @@
 
     elHistory.innerHTML = '';
     playerRuns.forEach((h, i) => {
-      const row = document.createElement('div');
-      row.className = 'hist-row' + (i === bestIdx ? ' best' : '');
-      row.innerHTML = `<span>Run ${i + 1}</span><span class="bar"><i style="width:${Math.min(100, h.pct).toFixed(1)}%"></i></span><span class="pct">${h.pct.toFixed(1)}%</span>`;
+      const row = document.createElement('button');
+      row.type = 'button';
+      const isInsp = (i === inspectingRunIdx && !isOptimalPreview && !!simState);
+      row.className = 'hist-row' + (i === bestIdx ? ' best' : '') + (isInsp ? ' inspecting' : '');
+      const st = h.stats || { eruptedCount: 0, calderasHit: 0, calderasTotal: 0, glaciersHit: 0 };
+      const pips = [];
+      for (let c = 0; c < st.calderasHit; c++) pips.push('<i class="pip pip-caldera" title="Super-Caldera awakened"></i>');
+      for (let g = 0; g < st.glaciersHit; g++) pips.push('<i class="pip pip-glacier" title="Glacier Lake flooded"></i>');
+      row.title = `Click to inspect Run ${i + 1} (${st.eruptedCount} plates, ${st.calderasHit}/${st.calderasTotal} calderas, ${st.glaciersHit} glaciers)`;
+      row.innerHTML = `<span>Run ${i + 1}</span><span class="bar"><i style="width:${Math.min(100, h.pct).toFixed(1)}%"></i></span><span class="hist-pips">${pips.join('')}</span><span class="pct">${h.pct.toFixed(1)}%</span>`;
+      row.onclick = () => inspectRun(i);
       elHistory.appendChild(row);
     });
+    updateRunStatsUI();
   }
 
   function tileElev(idx, erupted) {
@@ -613,7 +745,9 @@
   function spawnParticles(tileIdx, count, power, customCol, opts) {
     const o = opts || {};
     const nx = MESH.nx[tileIdx], ny = MESH.ny[tileIdx], nz = MESH.nz[tileIdx];
-    const elev = tileElev(tileIdx, false) + (planet.elev[tileIdx] === 3 ? 0.035 : 0.01);
+    const elev = (useWebGL && glRenderer && glRenderer.getTilePeakRadius)
+      ? (glRenderer.getTilePeakRadius(tileIdx, false) + 0.012)
+      : (tileElev(tileIdx, false) + (planet.elev[tileIdx] === 3 ? 0.035 : 0.01));
     const ox = nx * elev, oy = ny * elev, oz = nz * elev;
     const ref = Math.abs(ny) < 0.9 ? [0, 1, 0] : [1, 0, 0];
     let ux = ref[1] * nz - ref[2] * ny;
@@ -652,8 +786,15 @@
     running = false;
     meteorWaiting = false;
     elProgFill.style.width = '100%';
+    const sc = Sim.scoreState(planet, simState);
+    const runStats = {
+      eruptedCount: sc.eruptedCount,
+      calderasHit: sc.calderasHit,
+      calderasTotal: (planet.calderaTiles || []).length,
+      glaciersHit: simState.glaciersTriggered,
+      quenchedCount: simState.quenchedCount,
+    };
     if (!isOptimalPreview) {
-      const sc = Sim.scoreState(planet, simState);
       const pct = Math.min(100, (sc.total / Math.max(1e-6, solution.optimalScore)) * 100);
       history.push({
         strikes: selectedStrikes.slice(),
@@ -661,13 +802,19 @@
         pct,
         isOptimal: false,
         toppledMask: new Uint8Array(simState.toppled),
+        stats: runStats,
+        simSnapshot: cloneSimSnapshot(simState),
       });
+      inspectingRunIdx = history.filter((h) => !h.isOptimal).length - 1;
       if (mode === 'daily' && dailyLocked()) {
         showHeatmap = true;
         ensureFullHeatmap();
         if (solution.optimalStrikes.length > 0) focusTile(solution.optimalStrikes[0]);
       }
       updateHistoryUI();
+    } else {
+      lastOptimalStats = runStats;
+      updateRunStatsUI();
     }
     updateButtons();
   }
@@ -675,8 +822,18 @@
   function startCascade(strikes, optimalFlag) {
     isOptimalPreview = !!optimalFlag;
     selectedStrikes = strikes.slice();
+    aimedTile = -1;
+    inspectingRunIdx = -1;
+    lastOptimalStats = null;
     autoRotateIdle = false;
     elProgFill.style.width = '0%';
+
+    // Smart camera framing: gently center impact if struck near the horizon limb or on optimal replay!
+    if (strikes.length > 0) {
+      const s0 = strikes[0];
+      const rn = qRotateVec(quat, MESH.nx[s0], MESH.ny[s0], MESH.nz[s0]);
+      if (optimalFlag || rn[2] < 0.68) focusTile(s0);
+    }
 
     if (speed === 0) {
       eruptAge.fill(1.0);
@@ -698,7 +855,7 @@
     }));
     meteorWaiting = true;
     running = false;
-    if (optimalFlag && strikes.length > 0) focusTile(strikes[0]);
+    updateHistoryUI();
     updateButtons();
   }
 
@@ -721,7 +878,7 @@
   window.addEventListener('resize', resizeCanvas);
 
   function pickTile(px, py) {
-    if (useWebGL && glRenderer) return glRenderer.pickTile(px, py, quat, planet);
+    if (useWebGL && glRenderer) return glRenderer.pickTile(px, py, quat, planet, zoomFactor);
     for (let i = lastHitPolys.length - 1; i >= 0; i--) {
       const hp = lastHitPolys[i];
       if (!planet.active[hp.idx]) continue;
@@ -730,8 +887,31 @@
     return -1;
   }
 
+  function setTargetZoom(z) {
+    targetZoomFactor = Math.max(0.62, Math.min(1.28, z));
+  }
+
+  canvasWrap.addEventListener('wheel', (ev) => {
+    ev.preventDefault();
+    const delta = Math.max(-120, Math.min(120, ev.deltaY));
+    setTargetZoom(targetZoomFactor * (1 + delta * 0.0012));
+  }, { passive: false });
+
   canvasWrap.addEventListener('pointerdown', (ev) => {
     canvasWrap.setPointerCapture(ev.pointerId);
+    activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      pinchStartZoom = targetZoomFactor;
+      wasPinching = true;
+      dragging = false;
+      canvasWrap.classList.remove('dragging');
+      return;
+    }
+
+    wasPinching = false;
     dragging = true;
     targetQuat = null;
     autoRotateIdle = false;
@@ -748,6 +928,20 @@
     const px = ev.clientX - rect.left;
     const py = ev.clientY - rect.top;
 
+    if (activePointers.has(ev.pointerId)) {
+      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    }
+
+    if (activePointers.size === 2) {
+      const pts = Array.from(activePointers.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+      if (pinchStartDist > 0) {
+        setTargetZoom(pinchStartZoom * (pinchStartDist / dist));
+      }
+      hoverTile = -1;
+      return;
+    }
+
     if (dragging) {
       const dx = ev.clientX - lastPointerX;
       const dy = ev.clientY - lastPointerY;
@@ -755,7 +949,7 @@
       lastPointerY = ev.clientY;
       dragDist += Math.hypot(dx, dy);
 
-      const sens = 0.0072;
+      const sens = 0.0072 * Math.sqrt(zoomFactor);
       const qY = qFromAxisAngle(0, 1, 0, dx * sens);
       const qX = qFromAxisAngle(1, 0, 0, dy * sens);
       quat = qNormalize(qMul(qX, qMul(qY, quat)));
@@ -775,34 +969,89 @@
   });
 
   function handlePointerEnd(ev) {
+    activePointers.delete(ev.pointerId);
+    try { canvasWrap.releasePointerCapture(ev.pointerId); } catch (_) {}
+
+    if (wasPinching) {
+      if (activePointers.size === 0) wasPinching = false;
+      dragging = false;
+      canvasWrap.classList.remove('dragging');
+      return;
+    }
     if (!dragging) return;
     dragging = false;
     canvasWrap.classList.remove('dragging');
-    try { canvasWrap.releasePointerCapture(ev.pointerId); } catch (_) {}
 
     if (dragDist < 6 && !running && !meteorWaiting && !dailyLocked()) {
       const rect = canvasWrap.getBoundingClientRect();
       const tile = pickTile(ev.clientX - rect.left, ev.clientY - rect.top);
-      if (tile >= 0) {
+      if (params.strikes === 1) {
+        if (tile < 0) {
+          // Clicking ocean / empty space clears locked aim
+          if (aimedTile >= 0) {
+            aimedTile = -1;
+            selectedStrikes = [];
+            updateButtons();
+          }
+        } else if (aimedTile === tile) {
+          // Second tap on locked target fires immediately!
+          startCascade([tile], false);
+        } else {
+          // First tap locks aim reticle cleanly (clearing any old aftermath so Glacier & Caldera previews read crisp!)
+          aimedTile = tile;
+          selectedStrikes = [tile];
+          if (simState) {
+            simState = null;
+            inspectingRunIdx = -1;
+            isOptimalPreview = false;
+            eruptAge.fill(0);
+            quenchAge.fill(0);
+            updateHistoryUI();
+          }
+          updateButtons();
+        }
+      } else if (tile >= 0) {
         const existing = selectedStrikes.indexOf(tile);
         if (existing >= 0 && !simState) {
           selectedStrikes.splice(existing, 1);
           updateButtons();
-        } else if (params.strikes === 1) {
-          selectedStrikes = [tile];
-          startCascade(selectedStrikes, false);
         } else {
           if (simState || selectedStrikes.length >= params.strikes) selectedStrikes = [tile];
           else selectedStrikes.push(tile);
           if (selectedStrikes.length === params.strikes) startCascade(selectedStrikes, false);
           else {
             simState = null;
+            inspectingRunIdx = -1;
             updateButtons();
           }
         }
       }
     }
   }
+
+  window.addEventListener('keydown', (ev) => {
+    const tag = (ev.target && ev.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if ((ev.key === ' ' || ev.key === 'Enter') && !running && !meteorWaiting && !dailyLocked()) {
+      if (aimedTile >= 0) {
+        ev.preventDefault();
+        startCascade([aimedTile], false);
+      } else if (selectedStrikes.length === params.strikes && !simState) {
+        ev.preventDefault();
+        startCascade(selectedStrikes, false);
+      }
+    } else if (ev.key === 'Escape' && aimedTile >= 0) {
+      aimedTile = -1;
+      selectedStrikes = [];
+      updateButtons();
+    } else if (ev.key === '+' || ev.key === '=') {
+      setTargetZoom(targetZoomFactor * 0.90);
+    } else if (ev.key === '-' || ev.key === '_') {
+      setTargetZoom(targetZoomFactor * 1.11);
+    } else if (ev.key === '0') {
+      setTargetZoom(1.0);
+    }
+  });
 
   canvasWrap.addEventListener('pointerup', handlePointerEnd);
   canvasWrap.addEventListener('pointercancel', handlePointerEnd);
@@ -986,10 +1235,21 @@
   };
 
   elBtnRun.onclick = () => {
-    if (!running && !meteorWaiting && !dailyLocked() && selectedStrikes.length === params.strikes) {
+    if (running || meteorWaiting || dailyLocked()) return;
+    if (aimedTile >= 0) {
+      startCascade([aimedTile], false);
+    } else if (selectedStrikes.length === params.strikes && !simState) {
       startCascade(selectedStrikes, false);
     }
   };
+
+  if (elBtnGhost) {
+    elBtnGhost.onclick = () => {
+      if (!bestToppledMask) return;
+      showGhostOverlay = !showGhostOverlay;
+      updateButtons();
+    };
+  }
 
   elBtnClear.onclick = () => {
     running = false;
@@ -1001,12 +1261,16 @@
     quenchAge.fill(0);
     isOptimalPreview = false;
     selectedStrikes = [];
+    aimedTile = -1;
+    inspectingRunIdx = -1;
+    lastOptimalStats = null;
     showHeatmap = false;
+    showGhostOverlay = false;
     if (mode === 'sandbox') {
       history = [];
       bestToppledMask = null;
-      updateHistoryUI();
     }
+    updateHistoryUI();
     elProgFill.style.width = '0%';
     updateButtons();
   };
@@ -1050,8 +1314,9 @@
 
   function projVec(vx, vy, vz, scale) {
     const r = qRotateVec(quat, vx, vy, vz);
-    const sx = globeCx + r[0] * globeR * scale;
-    const sy = globeCy - r[1] * globeR * scale;
+    const effR = globeR / zoomFactor;
+    const sx = globeCx + r[0] * effR * scale;
+    const sy = globeCy - r[1] * effR * scale;
     return [sx, sy, r[2]];
   }
 
@@ -1156,6 +1421,7 @@
     const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
     lastTs = ts;
     animTime = ts * 0.001;
+    zoomFactor += (targetZoomFactor - zoomFactor) * Math.min(1, dt * 12);
 
     if (targetQuat) {
       quat = qSlerp(quat, targetQuat, Math.min(1, dt * 6.5));
@@ -1220,13 +1486,23 @@
             eruptedNow++;
             const isCal = params.superCalderas && planet.isCaldera[i];
             if (isCal) {
-              spawnParticles(i, isGL ? 46 : 26, 1.55, [255, 224, 108], { hdr: 3.1, size3d: 0.044, liftMult: 1.45, maxLife: 0.65, lifeVar: 0.55 });
+              // Signature Super-Caldera geyser plume + incandescent core burst + deep shake!
+              spawnParticles(i, isGL ? 64 : 32, 1.72, [255, 224, 108], { hdr: 3.3, size3d: 0.048, liftMult: 1.75, maxLife: 0.72, lifeVar: 0.58 });
+              if (isGL) {
+                spawnParticles(i, 16, 1.15, [255, 248, 195], { hdr: 3.8, size3d: 0.072, liftMult: 1.35, maxLife: 0.34, lifeVar: 0.24, gravity: 0.45 });
+              }
+              shakeMag = Math.min(11, shakeMag + 3.4);
             } else {
               spawnParticles(i, (isGL ? 10 : 6) * planet.elev[i], 0.78 + planet.elev[i] * 0.22, null, { hdr: 2.3, size3d: 0.030 });
             }
+          } else if (simState.glacierRuptured[i] && simState.quenchFlash[i] > 0.95) {
+            // Signature Glacier Lake rupture: sharp icy frost-shard shatter + cold mist shockwave!
+            spawnParticles(i, isGL ? 38 : 22, 1.28, [165, 245, 255], { hdr: 2.6, size3d: 0.042, liftMult: 1.25, maxLife: 0.55, lifeVar: 0.40, gravity: 1.15 });
+            spawnParticles(i, isGL ? 18 : 10, 0.72, [215, 250, 255], { hdr: 1.65, size3d: 0.078, gravity: -0.22, liftMult: 0.75, alphaMult: 0.62, maxLife: 0.85, lifeVar: 0.45 });
+            shakeMag = Math.min(10, shakeMag + 1.6);
           } else if (simState.quenchFlash[i] > 0.95) {
-            // Rising cool white-cyan steam puffs where meltwater quenches hot rock!
-            spawnParticles(i, isGL ? 12 : 7, 0.58, [185, 240, 255], { hdr: 1.45, size3d: 0.062, gravity: -0.28, liftMult: 0.65, alphaMult: 0.55, maxLife: 0.75, lifeVar: 0.45 });
+            // Billowing cool white-cyan steam clouds where glacial meltwater quenches hot rock!
+            spawnParticles(i, isGL ? 18 : 9, 0.64, [195, 244, 255], { hdr: 1.55, size3d: 0.068, gravity: -0.32, liftMult: 0.72, alphaMult: 0.62, maxLife: 0.88, lifeVar: 0.48 });
           }
         }
         if (eruptedNow > 0) {
@@ -1280,12 +1556,15 @@
         solution,
         params,
         quat,
+        zoomFactor,
         shakeMag,
         animTime,
         hoverTile,
+        aimedTile,
         selectedStrikes,
         history,
         bestToppledMask,
+        showBestGhost: showGhostOverlay,
         showHeatmap,
         isOptimalPreview,
         meteorQueue,
@@ -1297,9 +1576,10 @@
       requestAnimationFrame(renderFrame);
       return;
     }
+    const effGlobeR = globeR / zoomFactor;
     ctx.clearRect(0, 0, cssW, cssH);
 
-    const bgGrad = ctx.createRadialGradient(globeCx, globeCy, globeR * 0.3, globeCx, globeCy, Math.max(cssW, cssH) * 0.75);
+    const bgGrad = ctx.createRadialGradient(globeCx, globeCy, effGlobeR * 0.3, globeCx, globeCy, Math.max(cssW, cssH) * 0.75);
     bgGrad.addColorStop(0, '#101829');
     bgGrad.addColorStop(1, '#05080d');
     ctx.fillStyle = bgGrad;
@@ -1320,13 +1600,13 @@
     }
 
     // Atmospheric halo
-    const atmo = ctx.createRadialGradient(globeCx, globeCy, globeR * 0.92, globeCx, globeCy, globeR * 1.26);
+    const atmo = ctx.createRadialGradient(globeCx, globeCy, effGlobeR * 0.92, globeCx, globeCy, effGlobeR * 1.26);
     atmo.addColorStop(0, 'rgba(72, 165, 255, 0.28)');
     atmo.addColorStop(0.45, 'rgba(38, 108, 195, 0.12)');
     atmo.addColorStop(1, 'rgba(10, 22, 42, 0)');
     ctx.fillStyle = atmo;
     ctx.beginPath();
-    ctx.arc(globeCx, globeCy, globeR * 1.26, 0, Math.PI * 2);
+    ctx.arc(globeCx, globeCy, effGlobeR * 1.26, 0, Math.PI * 2);
     ctx.fill();
 
     // Far-side silhouette horizon glow
@@ -1344,7 +1624,7 @@
             ctx.lineWidth = 4 + strength * 6;
             ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.arc(globeCx, globeCy, globeR * 1.09, ang - 0.34, ang + 0.34);
+            ctx.arc(globeCx, globeCy, effGlobeR * 1.09, ang - 0.34, ang + 0.34);
             ctx.stroke();
             ctx.restore();
           }
@@ -1354,15 +1634,15 @@
 
     // Solid ocean core disc
     const coreGrad = ctx.createRadialGradient(
-      globeCx - globeR * 0.32, globeCy - globeR * 0.32, globeR * 0.1,
-      globeCx, globeCy, globeR * 1.01
+      globeCx - effGlobeR * 0.32, globeCy - effGlobeR * 0.32, effGlobeR * 0.1,
+      globeCx, globeCy, effGlobeR * 1.01
     );
     coreGrad.addColorStop(0, '#164572');
     coreGrad.addColorStop(0.55, '#0c2744');
     coreGrad.addColorStop(1, '#050d18');
     ctx.fillStyle = coreGrad;
     ctx.beginPath();
-    ctx.arc(globeCx, globeCy, globeR * 1.005, 0, Math.PI * 2);
+    ctx.arc(globeCx, globeCy, effGlobeR * 1.005, 0, Math.PI * 2);
     ctx.fill();
 
     // Depth-sort visible tiles
@@ -1379,7 +1659,7 @@
     const showFaultGrain = !!params.directionalFaults;
     const useGlaciers = !!params.glacierQuench;
     const useCalderas = !!params.superCalderas;
-    const showBestGhost = false; // keep clean planet after Reset (no blinding gold overlay)
+    const showBestGhost = !!(showGhostOverlay && bestToppledMask && !showHeatmap);
     lastHitPolys = [];
 
     for (let v = 0; v < visible.length; v++) {
@@ -1813,32 +2093,33 @@
       }
     }
 
-    // Hover targeting ring & projected geodesic blast radius
-    if (hoverTile >= 0 && !running && !meteorWaiting && !dailyLocked()) {
-      const e = planet.elev[hoverTile];
+    // Aim / Hover targeting ring & projected geodesic blast radius
+    const preview2D = aimedTile >= 0 ? aimedTile : hoverTile;
+    if (preview2D >= 0 && !running && !meteorWaiting && !dailyLocked()) {
+      const e = planet.elev[preview2D];
       const reachMult = params.elevationPhysics
         ? (e === 1 ? Sim.ELEV_CFG.plainReach : e === 2 ? Sim.ELEV_CFG.hillReach : Sim.ELEV_CFG.mtnReach)
         : 1.12;
-      const isHoverGlacier = useGlaciers && planet.isGlacier[hoverTile];
+      const isHoverGlacier = useGlaciers && planet.isGlacier[preview2D];
       drawGeodesicWave(
-        hoverTile,
-        params.blastRadius * reachMult * MESH.avgAngleRad,
+        preview2D,
+        params.blastRadius * (isHoverGlacier ? 0.85 : reachMult) * MESH.avgAngleRad,
         1.085,
-        isHoverGlacier ? 'rgba(115, 236, 255, 0.65)' : 'rgba(255, 224, 145, 0.48)',
-        1.6,
+        isHoverGlacier ? 'rgba(115, 236, 255, 0.72)' : aimedTile >= 0 ? 'rgba(255, 212, 112, 0.75)' : 'rgba(255, 224, 145, 0.48)',
+        aimedTile >= 0 ? 2.0 : 1.6,
         showFaultGrain
-          ? { dashed: true, faultDir: [planet.faultX[hoverTile], planet.faultY[hoverTile], planet.faultZ[hoverTile]] }
+          ? { dashed: true, faultDir: [planet.faultX[preview2D], planet.faultY[preview2D], planet.faultZ[preview2D]] }
           : { dashed: true }
       );
       const hp = projVec(
-        MESH.nx[hoverTile], MESH.ny[hoverTile], MESH.nz[hoverTile],
-        tileElev(hoverTile, false) + (e === 3 ? 0.05 : 0.01)
+        MESH.nx[preview2D], MESH.ny[preview2D], MESH.nz[preview2D],
+        tileElev(preview2D, false) + (e === 3 ? 0.05 : 0.01)
       );
       if (hp[2] > 0) {
         ctx.beginPath();
-        ctx.arc(hp[0], hp[1], 10, 0, Math.PI * 2);
-        ctx.strokeStyle = isHoverGlacier ? '#8ef0ff' : '#ffffff';
-        ctx.lineWidth = 2;
+        ctx.arc(hp[0], hp[1], aimedTile >= 0 ? 11 + pulse * 2 : 10, 0, Math.PI * 2);
+        ctx.strokeStyle = isHoverGlacier ? '#8ef0ff' : aimedTile >= 0 ? '#ffe082' : '#ffffff';
+        ctx.lineWidth = aimedTile >= 0 ? 2.5 : 2;
         ctx.stroke();
       }
     }

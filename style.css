@@ -579,12 +579,86 @@ html, body {
   line-height: 1.3;
 }
 
+.score-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .big-score {
   font-size: 28px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #f3f7fc;
   line-height: 1.1;
+}
+
+.ghost-toggle.active {
+  background: #2b2110;
+  border-color: #d4a02c;
+  color: #ffe59c;
+}
+
+.run-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.run-stats.hidden {
+  display: none;
+}
+
+.run-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #131c28;
+  border: 1px solid #223042;
+  color: #a9bed4;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-chip strong {
+  color: #e6eff8;
+  font-weight: 600;
+}
+
+.run-chip.caldera-hit {
+  background: #271e0d;
+  border-color: #b58424;
+  color: #ffd980;
+}
+
+.run-chip.caldera-hit strong {
+  color: #fff0bd;
+}
+
+.run-chip.glacier-hit {
+  background: #0d2430;
+  border-color: #2f96b8;
+  color: #8eeeff;
+}
+
+.run-chip.glacier-hit strong {
+  color: #d8fbff;
+}
+
+.run-chip.glacier-ok {
+  background: #0f2119;
+  border-color: #286647;
+  color: #84d9aa;
+}
+
+.run-chip.optimal-tag {
+  background: #2d230a;
+  border-color: #d4a432;
+  color: #ffe896;
+  font-weight: 600;
 }
 
 .tier-badge {
@@ -606,16 +680,36 @@ html, body {
 .history-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 
 .hist-row {
+  width: 100%;
   display: grid;
-  grid-template-columns: 44px 1fr 48px;
+  grid-template-columns: 42px 1fr auto 44px;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+  padding: 4px 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.hist-row:hover {
+  background: #151f2c;
+  border-color: #26364a;
+}
+
+.hist-row.inspecting {
+  background: #172536;
+  border-color: #467bb0;
 }
 
 .hist-row .bar {
@@ -633,6 +727,29 @@ html, body {
 
 .hist-row.best .bar i {
   background: #f5c542;
+}
+
+.hist-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.pip-caldera {
+  background: #ffcf54;
+  box-shadow: 0 0 4px rgba(255, 196, 62, 0.7);
+}
+
+.pip-glacier {
+  background: #5ee6ff;
+  box-shadow: 0 0 4px rgba(94, 230, 255, 0.8);
 }
 
 .hist-row .pct {

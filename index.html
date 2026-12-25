@@ -36,7 +36,7 @@
       </div>
 
       <footer class="stage-foot">
-        <span id="hint-text">Drag to orbit &middot; Tap any crust plate to drop a meteorite.</span>
+        <span id="hint-text">Drag to orbit &middot; Scroll to zoom &middot; Tap any crust plate to aim.</span>
         <span class="foot-right">
           <button id="renderer-badge" class="renderer-badge" title="Click to toggle WebGL2 / Canvas 2D">WebGL2</button>
           <span id="progress-wrap" class="progress-wrap">
@@ -100,7 +100,11 @@
           <span class="section-label">Impact Score</span>
           <span id="best-tier" class="tier-badge">0 / 4</span>
         </div>
-        <div id="best-score" class="big-score">&mdash;</div>
+        <div class="score-row">
+          <div id="best-score" class="big-score">&mdash;</div>
+          <button id="btn-ghost" class="btn sm ghost-toggle" disabled title="Overlay your best run's erupted territory outline">Compare Best</button>
+        </div>
+        <div id="run-stats" class="run-stats hidden"></div>
         <div id="history-list" class="history-list"></div>
       </section>
 
