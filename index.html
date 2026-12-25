@@ -30,14 +30,15 @@
         </div>
       </header>
 
-      <div class="canvas-wrap">
-        <canvas id="globe"></canvas>
+      <div id="canvas-wrap" class="canvas-wrap">
+        <canvas id="globe-gl" class="globe-canvas"></canvas>
+        <canvas id="globe-2d" class="globe-canvas hidden"></canvas>
       </div>
 
       <footer class="stage-foot">
         <span id="hint-text">Drag to orbit &middot; Tap any crust plate to drop a meteorite.</span>
         <span class="foot-right">
-          <span id="renderer-badge" class="renderer-badge">WebGL2</span>
+          <button id="renderer-badge" class="renderer-badge" title="Click to toggle WebGL2 / Canvas 2D">WebGL2</button>
           <span id="progress-wrap" class="progress-wrap">
             <span class="progress-label">Seismic Wave</span>
             <span class="progress-bar"><i id="progress-fill"></i></span>
@@ -70,9 +71,19 @@
         <div class="row-between">
           <span class="section-label">Speed</span>
           <div class="seg-group">
+            <button class="seg speed-btn" data-speed="0.25">0.25&times;</button>
+            <button class="seg speed-btn" data-speed="0.5">0.5&times;</button>
             <button class="seg speed-btn active" data-speed="1">1&times;</button>
             <button class="seg speed-btn" data-speed="2">2&times;</button>
-            <button class="seg speed-btn" data-speed="0">Instant</button>
+            <button class="seg speed-btn" data-speed="0">Inst</button>
+          </div>
+        </div>
+
+        <div class="row-between">
+          <span class="section-label">Renderer</span>
+          <div class="seg-group">
+            <button id="render-gl" class="seg active">WebGL2</button>
+            <button id="render-2d" class="seg">Canvas 2D</button>
           </div>
         </div>
 
@@ -91,6 +102,63 @@
         </div>
         <div id="best-score" class="big-score">&mdash;</div>
         <div id="history-list" class="history-list"></div>
+      </section>
+
+      <section class="card" id="visual-lab">
+        <div class="row-between">
+          <span class="section-label">Visual Lab (WebGL2)</span>
+          <button id="btn-copy-visual" class="btn sm accent" title="Copy current Visual Lab settings to clipboard">Copy Settings</button>
+        </div>
+
+        <div class="preset-grid" id="visual-presets">
+          <button class="pill-btn active" data-vpreset="obsidian">Obsidian Night</button>
+          <button class="pill-btn" data-vpreset="eclipse">Deep Eclipse</button>
+          <button class="pill-btn" data-vpreset="twilight">Twilight Diorama</button>
+          <button class="pill-btn" data-vpreset="basalt">Tactile Basalt</button>
+        </div>
+
+        <label class="field">
+          <span>Fault Style</span>
+          <select id="vis-vein-style">
+            <option value="0">Ember Cracks (Jagged)</option>
+            <option value="1">Shear Chevrons (Tactical)</option>
+            <option value="2">Magma Fissure Web</option>
+            <option value="3">Soft Directional Glow</option>
+            <option value="4" selected>Twin Edge Arcs (2 Sides)</option>
+          </select>
+        </label>
+
+        <div class="vis-toggle-grid">
+          <label class="vis-chip"><input id="vis-bloom-on" type="checkbox" checked /><span>HDR Bloom</span></label>
+          <label class="vis-chip"><input id="vis-rock" type="checkbox" /><span>3D Rock Grain</span></label>
+          <label class="vis-chip"><input id="vis-bevels" type="checkbox" checked /><span>Hex Bevels</span></label>
+          <label class="vis-chip"><input id="vis-atmo" type="checkbox" checked /><span>Atmo Halo</span></label>
+          <label class="vis-chip"><input id="vis-snow" type="checkbox" checked /><span>Snow Caps</span></label>
+          <label class="vis-chip"><input id="vis-coast" type="checkbox" checked /><span>Coastal Glow</span></label>
+        </div>
+
+        <div class="vis-sliders">
+          <label class="field">
+            <span>Brightness <strong id="val-vis-exp">0.78</strong></span>
+            <input id="vis-exp" type="range" min="0.45" max="1.25" step="0.02" value="0.78" />
+          </label>
+          <label class="field">
+            <span>Shadow Light <strong id="val-vis-amb">0.065</strong></span>
+            <input id="vis-amb" type="range" min="0.02" max="0.24" step="0.005" value="0.065" />
+          </label>
+          <label class="field">
+            <span>Bloom Glow <strong id="val-vis-bloom">0.70</strong></span>
+            <input id="vis-bloom" type="range" min="0.00" max="1.00" step="0.02" value="0.70" />
+          </label>
+          <label class="field">
+            <span>Fault Glow <strong id="val-vis-fault">0.85</strong></span>
+            <input id="vis-fault" type="range" min="0.00" max="1.50" step="0.05" value="0.85" />
+          </label>
+          <label class="field">
+            <span>Obsidian Tone <strong id="val-vis-dark">0.85</strong></span>
+            <input id="vis-dark" type="range" min="0.00" max="1.00" step="0.05" value="0.85" />
+          </label>
+        </div>
       </section>
 
       <section class="card daily-info-card">

@@ -16,6 +16,71 @@
 (function (root) {
   'use strict';
 
+  const VISUAL_PRESETS = {
+    obsidian: {
+      label: 'Obsidian Night',
+      exposure: 0.78,
+      ambient: 0.065,
+      bloomAmt: 0.70,
+      faultIntensity: 0.85,
+      darkPalette: 0.85,
+      veinStyle: 4, // 0=ember_cracks, 1=flow_chevrons, 2=fissure_net, 3=soft_glow_flow, 4=twin_edge_arcs
+      bloomOn: true,
+      rockDetail: false,
+      hexBevels: true,
+      atmoOn: true,
+      snowCaps: true,
+      coastGlow: true,
+    },
+    eclipse: {
+      label: 'Deep Eclipse',
+      exposure: 0.64,
+      ambient: 0.035,
+      bloomAmt: 0.75,
+      faultIntensity: 0.95,
+      darkPalette: 1.0,
+      veinStyle: 0,
+      bloomOn: true,
+      rockDetail: false,
+      hexBevels: true,
+      atmoOn: true,
+      snowCaps: false,
+      coastGlow: false,
+    },
+    twilight: {
+      label: 'Twilight Diorama',
+      exposure: 1.00,
+      ambient: 0.15,
+      bloomAmt: 0.62,
+      faultIntensity: 0.80,
+      darkPalette: 0.0,
+      veinStyle: 0,
+      bloomOn: true,
+      rockDetail: false,
+      hexBevels: true,
+      atmoOn: true,
+      snowCaps: true,
+      coastGlow: true,
+    },
+    basalt: {
+      label: 'Tactile Basalt',
+      exposure: 0.80,
+      ambient: 0.060,
+      bloomAmt: 0.65,
+      faultIntensity: 0.80,
+      darkPalette: 0.90,
+      veinStyle: 2,
+      bloomOn: true,
+      rockDetail: true,
+      hexBevels: true,
+      atmoOn: true,
+      snowCaps: true,
+      coastGlow: true,
+    },
+  };
+
+  const DEFAULT_VISUAL = Object.assign({}, VISUAL_PRESETS.obsidian);
+
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
   }
@@ -152,6 +217,7 @@ uniform mat3 uInvRot;
 uniform vec2 uAspectTan;
 uniform float uTime;
 uniform vec3 uSunDir;
+uniform float uSkyDim;
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -174,30 +240,11 @@ float starLayer(vec3 dir, float scale, float thresh, float twinkleSpd) {
   if (h < thresh) return 0.0;
   vec3 offset = (rnd - 0.5) * 0.55;
   float d = length(f - offset);
-  float size = 0.055 + 0.065 * fract(h * 91.7);
+  float size = 0.045 + 0.055 * fract(h * 91.7);
   float s = 1.0 - smoothstep(0.0, size, d);
   s = s * s;
-  float tw = 0.72 + 0.28 * sin(uTime * twinkleSpd + h * 62.83);
-  return s * tw * (0.45 + 0.9 * fract(h * 37.3));
-}
-
-float vnoise(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  float n000 = hash31(i + vec3(0,0,0));
-  float n100 = hash31(i + vec3(1,0,0));
-  float n010 = hash31(i + vec3(0,1,0));
-  float n110 = hash31(i + vec3(1,1,0));
-  float n001 = hash31(i + vec3(0,0,1));
-  float n101 = hash31(i + vec3(1,0,1));
-  float n011 = hash31(i + vec3(0,1,1));
-  float n111 = hash31(i + vec3(1,1,1));
-  return mix(
-    mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
-    mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
-    f.z
-  );
+  float tw = 0.78 + 0.22 * sin(uTime * twinkleSpd + h * 62.83);
+  return s * tw * (0.45 + 0.75 * fract(h * 37.3));
 }
 
 void main() {
@@ -205,28 +252,21 @@ void main() {
   vec3 viewDir = normalize(vec3(ndc.x * uAspectTan.x, ndc.y * uAspectTan.y, -1.0));
   vec3 worldDir = normalize(uInvRot * viewDir);
 
-  // Deep cosmic slate-indigo backdrop
-  float radial = length(ndc * vec2(0.88, 1.0));
-  vec3 col = mix(vec3(0.022, 0.042, 0.088), vec3(0.005, 0.009, 0.019), smoothstep(0.0, 1.35, radial));
+  // Calm velvety midnight-indigo twilight backdrop dimmed harmoniously with visual preset
+  float radial = length(ndc * vec2(0.86, 1.0));
+  vec3 centerCol = vec3(0.032, 0.056, 0.115) * uSkyDim;
+  vec3 outerCol  = vec3(0.008, 0.013, 0.028) * uSkyDim;
+  vec3 col = mix(centerCol, outerCol, smoothstep(0.0, 1.32, radial));
 
-  // Subtle distant galactic nebula dust band
-  float band = exp(-pow(worldDir.y * 2.3 + worldDir.x * 0.85, 2.0));
-  float neb = vnoise(worldDir * 3.8) * 0.6 + vnoise(worldDir * 8.2) * 0.4;
-  col += vec3(0.026, 0.042, 0.082) * band * neb * 0.85;
-  col += vec3(0.045, 0.020, 0.014) * band * smoothstep(0.45, 0.92, neb) * 0.45;
+  // Soft dreamy twilight horizon haze behind the globe
+  col += vec3(0.075, 0.145, 0.265) * exp(-radial * 2.3) * 0.34 * uSkyDim;
+  float sunAmt = max(0.0, dot(viewDir, normalize(vec3(uSunDir.x * 0.7, uSunDir.y * 0.7, -1.0))));
+  col += vec3(0.24, 0.16, 0.14) * pow(max(sunAmt, 1e-4), 12.0) * 0.14 * uSkyDim;
 
-  // Distant warm solar corona glow
-  float sunAmt = max(0.0, dot(viewDir, normalize(vec3(uSunDir.x * 0.72, uSunDir.y * 0.72, -1.0))));
-  col += vec3(0.28, 0.19, 0.12) * pow(max(sunAmt, 1e-4), 16.0) * 0.14;
-  col += vec3(0.14, 0.24, 0.45) * exp(-radial * 2.2) * 0.16;
-
-  // 3 parallax star layers (warm/cool star tints)
-  float s1 = starLayer(worldDir, 58.0, 0.945, 1.15);
-  float s2 = starLayer(worldDir * 1.17 + vec3(3.1, 1.7, 5.2), 96.0, 0.955, 1.75);
-  float s3 = starLayer(worldDir + vec3(8.4, 2.3, 1.9), 152.0, 0.972, 2.35);
-  float tint = vnoise(worldDir * 11.0);
-  vec3 starColA = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.88, 0.72), tint);
-  col += starColA * s1 * 1.18 + vec3(0.78, 0.86, 1.0) * s2 * 0.68 + vec3(0.88, 0.92, 1.0) * s3 * 0.45;
+  // Delicate minimalist pinpoint stars
+  float s1 = starLayer(worldDir, 54.0, 0.955, 1.0);
+  float s2 = starLayer(worldDir * 1.15 + vec3(3.1, 1.7, 5.2), 92.0, 0.968, 1.6);
+  col += vec3(0.82, 0.90, 1.0) * s1 * 0.95 + vec3(1.0, 0.92, 0.80) * s2 * 0.55;
 
   outColor = vec4(col, 1.0);
 }`;
@@ -322,12 +362,16 @@ in vec4 vState0;
 in vec4 vState1;
 in vec4 vState2;
 
+uniform mat3 uViewModelRot;
 uniform float uTime;
 uniform vec3 uSunDir;
 uniform float uDirectionalFaults;
 uniform float uHeatmapActive;
 uniform float uShowBestGhost;
 uniform float uPostRunDone;
+uniform vec4 uVisA; // x: ambient, y: faultIntensity, z: veinStyle (0..3), w: darkPalette
+uniform vec4 uVisB; // x: rockDetail, y: hexBevels, z: snowCaps, w: coastGlow
+uniform vec4 uVisC; // x: atmoOn, y: 0, z: 0, w: 0
 
 out vec4 outColor;
 
@@ -356,63 +400,161 @@ float noise3(vec3 x) {
   );
 }
 
-float fbm3(vec3 p) {
-  float v = 0.0;
-  float a = 0.52;
-  for (int i = 0; i < 3; i++) {
-    v += a * noise3(p);
-    p = p * 2.13 + vec3(1.7, 9.2, 4.1);
-    a *= 0.48;
-  }
-  return v;
+// Smooth painterly 2-octave silk noise
+float silkFbm(vec3 p) {
+  return noise3(p) * 0.68 + noise3(p * 2.15 + vec3(4.1, 2.3, 7.7)) * 0.32;
+}
+
+float ridged2(vec3 p) {
+  float r1 = 1.0 - abs(noise3(p) * 2.0 - 1.0);
+  float r2 = 1.0 - abs(noise3(p * 2.2 + vec3(3.1, 5.7, 1.9)) * 2.0 - 1.0);
+  return r1 * r1 * 0.65 + r2 * r2 * 0.35;
+}
+
+// Optional live-toggleable 3D rock micro-bump normal
+vec3 perturbRockN(vec3 p, vec3 baseN, float strength) {
+  float eps = 0.005;
+  vec3 k0 = vec3( 1.0, -1.0, -1.0);
+  vec3 k1 = vec3(-1.0, -1.0,  1.0);
+  vec3 k2 = vec3(-1.0,  1.0, -1.0);
+  vec3 k3 = vec3( 1.0,  1.0,  1.0);
+  float h0 = ridged2(p * 17.0 + k0 * eps * 17.0) * 0.72 + noise3(p * 44.0 + k0 * eps * 44.0) * 0.28;
+  float h1 = ridged2(p * 17.0 + k1 * eps * 17.0) * 0.72 + noise3(p * 44.0 + k1 * eps * 44.0) * 0.28;
+  float h2 = ridged2(p * 17.0 + k2 * eps * 17.0) * 0.72 + noise3(p * 44.0 + k2 * eps * 44.0) * 0.28;
+  float h3 = ridged2(p * 17.0 + k3 * eps * 17.0) * 0.72 + noise3(p * 44.0 + k3 * eps * 44.0) * 0.28;
+  vec3 grad = (k0 * h0 + k1 * h1 + k2 * h2 + k3 * h3) / (4.0 * eps);
+  vec3 tangGrad = grad - baseN * dot(grad, baseN);
+  return normalize(baseN - tangGrad * strength);
 }
 
 vec3 heatmapPalette(float t) {
   float u = clamp(t, 0.0, 1.0);
-  vec3 c0 = vec3(0.08, 0.11, 0.30);
-  vec3 c1 = vec3(0.14, 0.34, 0.68);
-  vec3 c2 = vec3(0.10, 0.68, 0.64);
-  vec3 c3 = vec3(0.84, 0.88, 0.24);
-  vec3 c4 = vec3(1.35, 0.88, 0.18);
+  vec3 c0 = vec3(0.09, 0.12, 0.32);
+  vec3 c1 = vec3(0.15, 0.38, 0.72);
+  vec3 c2 = vec3(0.12, 0.72, 0.68);
+  vec3 c3 = vec3(0.88, 0.90, 0.28);
+  vec3 c4 = vec3(1.40, 0.92, 0.22);
   if (u < 0.25) return mix(c0, c1, u / 0.25);
   if (u < 0.50) return mix(c1, c2, (u - 0.25) / 0.25);
   if (u < 0.75) return mix(c2, c3, (u - 0.50) / 0.25);
   return mix(c3, c4, (u - 0.75) / 0.25);
 }
 
-float fissurePattern(vec2 fuv, float radialDist, float baseNoise, float strength, float directional) {
+// Live-switchable fault representation styles:
+//   veinStyle 0 = Ember Cracks (jagged dark basalt crack with traveling directional magma pulse)
+//   veinStyle 1 = Shear Chevrons (clean minimalist directional tectonic chevron marks)
+//   veinStyle 2 = Magma Fissure Web (branching molten crack network along fault grain)
+//   veinStyle 3 = Directional Glow Flow (pure soft magma glow + animated outward pulse along fault axis!)
+//   veinStyle 4 = Fault Edge Vents (clean hex center; ONLY the 2 fault-aligned edges glow!)
+vec2 computeFaultVein(vec2 fuv, vec3 objPos, float radialDist, float organicWave, float heat, float directional, float veinStyle) {
+  float edgeTaper = 1.0 - smoothstep(0.60, 0.95, radialDist);
+  float ax = abs(fuv.x);
+  float ay = abs(fuv.y);
+
+  // Style 4: Twin Edge Arcs (clean dark hex center; crisp glowing crescent vents along the 2 fault-axis sides!)
+  if (veinStyle > 3.5) {
+    float rLen = max(length(fuv), 0.08);
+    float dirCos = clamp(ax / rLen, 0.0, 1.0);
+    // Broad, unmistakable crescent arcs on the two opposing fault-exit sides (clean dark center!)
+    float dirFocus = pow(dirCos, 2.15) * smoothstep(0.36, 0.76, dirCos);
+    float innerWash = smoothstep(0.42, 0.90, radialDist) * (1.0 - smoothstep(0.92, 0.99, radialDist));
+    float crispLip  = smoothstep(0.74, 0.94, radialDist) * (1.0 - smoothstep(0.95, 1.00, radialDist));
+    float pulseOut  = 0.72 + 0.28 * sin(ax * 9.5 - uTime * 3.2 + vTileMeta.x * 1.4);
+    float arcGlow   = (innerWash * 0.52 + crispLip * 0.95) * dirFocus * pulseOut * (0.88 + 0.12 * organicWave);
+    float coolCue   = (innerWash * 0.35 + crispLip * 0.65) * dirFocus;
+    return vec2(clamp(arcGlow * 1.12, 0.0, 1.0), clamp(coolCue, 0.0, 1.0));
+  }
+
+  // Style 3: Soft Directional Glow (slender, restrained subterranean ribbon pulsing outward along fault axis)
+  if (veinStyle > 2.5) {
+    if (directional > 0.5) {
+      float across = exp(-ay * ay * mix(32.0, 20.0, heat));
+      float along  = 1.0 - smoothstep(0.76, 1.00, ax);
+      float flowWave = 0.5 + 0.5 * sin(ax * 8.0 - uTime * 3.2 + vTileMeta.x * 1.3);
+      float flowBoost = 0.64 + 0.46 * pow(max(flowWave, 1e-4), 1.8);
+      float exitHot = smoothstep(0.60, 0.94, ax) * exp(-ay * ay * 16.0) * 0.45;
+      float glow = clamp((across * along * flowBoost * 0.48 + exitHot) * (0.88 + 0.12 * organicWave), 0.0, 1.0);
+      float coolCue = across * along * 0.28;
+      return vec2(glow, coolCue);
+    } else {
+      float soft = (1.0 - smoothstep(0.20, 0.92, radialDist)) * 0.45;
+      return vec2(soft, 0.0);
+    }
+  }
+
+  // Style 1: Clean Minimalist Shear Chevrons (tactical, ultra-legible directional design!)
+  if (veinStyle > 0.5 && veinStyle < 1.5) {
+    if (directional > 0.5) {
+      float chev1 = abs((ax - 0.16) + ay * 0.85);
+      float chev2 = abs((ax - 0.44) + ay * 0.85);
+      float mask1 = (1.0 - smoothstep(0.0, mix(0.030, 0.048, heat), chev1)) * (1.0 - smoothstep(0.24, 0.42, ay));
+      float mask2 = (1.0 - smoothstep(0.0, mix(0.024, 0.040, heat), chev2)) * (1.0 - smoothstep(0.16, 0.32, ay)) * smoothstep(0.32, 0.75, heat);
+      float spine = (1.0 - smoothstep(0.0, 0.018, ay)) * (1.0 - smoothstep(0.18, 0.62, ax)) * 0.45;
+      float m = clamp(max(max(mask1, mask2), spine) * edgeTaper, 0.0, 1.0);
+      return vec2(m, clamp(max(mask1 * 0.85, spine) * edgeTaper, 0.0, 1.0));
+    } else {
+      float ring = (1.0 - smoothstep(0.0, 0.06, abs(radialDist - 0.42))) * edgeTaper;
+      return vec2(ring, ring * 0.6);
+    }
+  }
+
+  // Style 2: Magma Fissure Web (branching molten volcanic cracks biased along fault vector!)
+  if (veinStyle > 1.5 && veinStyle < 2.5) {
+    vec3 p = objPos * 19.0;
+    float rA = ridged2(p + vec3(fuv.y * 2.2, 0.0, 0.0));
+    float rB = ridged2(p * 1.45 + vec3(4.2, 1.9, 6.1));
+    float dirEnvelope = directional > 0.5
+      ? (0.42 + 0.58 * (1.0 - smoothstep(0.12, 0.78, ay)))
+      : 1.0;
+    float flowPulse = 0.78 + 0.22 * sin(ax * 8.0 - uTime * 3.0 + vTileMeta.x);
+    float web = pow(max(max(rA, rB * 0.88), 1e-4), mix(6.5, 3.4, heat)) * dirEnvelope * edgeTaper * flowPulse;
+    float darkGroove = pow(max(rA, 1e-4), 4.0) * dirEnvelope * edgeTaper;
+    return vec2(clamp(web * 1.45, 0.0, 1.0), clamp(darkGroove, 0.0, 1.0));
+  }
+
+  // Style 0 (Default): Ember Cracks (jagged zigzag fracture + traveling directional magma pulse!)
+  float jag1 = (noise3(objPos * 22.0) - 0.5) * 0.46;
+  float jag2 = (noise3(objPos * 52.0) - 0.5) * 0.18;
   if (directional > 0.5) {
-    // Sweeping parallel tectonic shear cracks along plate fault vector (fuv.x = along, fuv.y = perp)
-    float warp = (baseNoise - 0.5) * 0.26;
-    float p = fuv.y + warp;
-    float laneCount = mix(2.2, 3.6, strength);
-    float d = abs(fract(p * laneCount + 0.5) - 0.5);
-    float width = mix(0.048, 0.135, strength);
-    float alongFade = (1.0 - smoothstep(0.45, 1.06, abs(fuv.x))) * (1.0 - smoothstep(0.62, 0.98, radialDist));
-    float line = (1.0 - smoothstep(0.0, width, d)) * alongFade;
-    // Secondary crisp center rift line
-    float centerRift = (1.0 - smoothstep(0.0, mix(0.045, 0.11, strength), abs(p))) * (1.0 - smoothstep(0.20, 1.00, abs(fuv.x)));
-    return clamp(max(line * 0.85, centerRift), 0.0, 1.0);
+    float p = fuv.y + jag1 + jag2;
+    float alongFade = 1.0 - smoothstep(0.24, 0.90, ax);
+    float wMain = mix(0.022, 0.062, heat);
+    float mainC = (1.0 - smoothstep(0.0, wMain, abs(p))) * alongFade;
+    float forkP = abs(p - (fuv.x * 0.55) + 0.14);
+    float forkMask = (1.0 - smoothstep(0.0, mix(0.016, 0.040, heat), forkP))
+                   * smoothstep(0.02, 0.35, fuv.x) * (1.0 - smoothstep(0.35, 0.78, fuv.x))
+                   * smoothstep(0.38, 0.82, heat);
+    float flowPulse = 0.76 + 0.24 * sin(ax * 8.5 - uTime * 3.2 + vTileMeta.x);
+    float crack = clamp(max(mainC, forkMask * 0.82) * edgeTaper * flowPulse, 0.0, 1.0);
+    float trough = (1.0 - smoothstep(0.0, wMain * 2.1, abs(p))) * alongFade * edgeTaper;
+    return vec2(crack, clamp(max(trough, forkMask * 0.7), 0.0, 1.0));
   } else {
-    float ang = atan(fuv.y, fuv.x);
-    float spokes = abs(sin(ang * 2.5 + baseNoise * 2.4));
-    float width = mix(0.08, 0.22, strength);
-    return (1.0 - smoothstep(0.0, width, spokes)) * (1.0 - smoothstep(0.18, 0.96, radialDist));
+    float r = ridged2(objPos * 18.0);
+    float crack = pow(max(r, 1e-4), mix(6.0, 3.2, heat)) * edgeTaper;
+    return vec2(crack, crack * 0.8);
   }
 }
 
 void main() {
-  vec3 N = normalize(vViewNormal);
+  vec3 baseObjN = normalize(vObjNormal);
   vec3 V = normalize(-vViewPos);
   vec3 L = normalize(uSunDir);
-  vec3 H = normalize(L + V);
+
+  float ambientAmt = uVisA.x;
+  float faultInt   = uVisA.y;
+  float veinStyle  = uVisA.z;
+  float darkPal    = uVisA.w;
+  float rockDetail = uVisB.x;
+  float hexBevels  = uVisB.y;
+  float snowCaps   = uVisB.z;
+  float coastGlow  = uVisB.w;
+  float atmoOn     = uVisC.x;
 
   float partId = vLocalUV.w;
   float radial = vLocalUV.x;
   vec2 fuv = vLocalUV.yz;
 
   float elev = vTileMeta.y;
-  float baseStress = vTileMeta.z;
   float ash = vTileMeta.w;
   float bType = vTileExtra.x;
   float isGlacier = vTileExtra.y;
@@ -431,239 +573,313 @@ void main() {
   float isHover = vState2.z;
   float eruptAge = vState2.w;
 
-  float n1 = fbm3(vObjPos * 14.0);
-  float n2 = noise3(vObjPos * 38.0);
-  float pulse = 0.5 + 0.5 * sin(uTime * 4.2 + vTileMeta.x * 1.13);
+  float silk = silkFbm(vObjPos * 5.5);
+  float fineSilk = noise3(vObjPos * 16.0);
+  float rMicro = rockDetail > 0.5 ? ridged2(vObjPos * 17.0) : silk;
+  float pulse = 0.5 + 0.5 * sin(uTime * 3.2 + vTileMeta.x * 1.13);
 
-  float ndl = max(0.0, dot(N, L));
-  float ndv = max(0.0, dot(N, V));
-  float fresnel = pow(max(1.0 - ndv, 1e-4), 3.6);
-
-  // Fill & subtle rim lighting for lush 3D sculptural clarity
-  vec3 fillDir = normalize(vec3(0.62, -0.34, 0.52));
-  float fill = max(0.0, dot(N, fillDir)) * 0.24;
-  float rimLight = pow(max(1.0 - ndv, 1e-4), 2.8) * max(0.0, dot(N, normalize(vec3(-0.35, 0.65, -0.3))));
-  vec3 litEnv = vec3(0.14, 0.19, 0.28) + vec3(1.05, 0.99, 0.92) * ndl + vec3(0.32, 0.52, 0.85) * fill + vec3(0.45, 0.72, 1.0) * rimLight * 0.42;
-
-  vec3 albedo = vec3(0.1);
-  vec3 emission = vec3(0.0);
-  float specPow = 28.0;
-  float specStr = 0.08;
-
-  // --- PART 0: DEEP OCEAN ---
+  // --- PART 0: STYLIZED OCEAN (Darker abyssal base + toggleable coastal lagoon) ---
   if (partId < 0.5) {
-    float w1 = sin(vObjPos.x * 46.0 + uTime * 1.9 + n1 * 5.2);
-    float w2 = cos(vObjPos.z * 52.0 - uTime * 1.45 + n2 * 4.0);
-    float waveAmt = (w1 + w2) * 0.04;
-    vec3 oN = normalize(N + vec3(waveAmt, -waveAmt * 0.8, 0.0));
+    float wA = sin(vObjPos.x * 18.0 + vObjPos.y * 12.0 + uTime * 1.15);
+    float wB = cos(vObjPos.z * 16.0 - vObjPos.x * 10.0 - uTime * 0.92);
+    vec3 oObjN = normalize(baseObjN + vec3(wA, wB, -wA * 0.5) * 0.016);
+    vec3 oN = normalize(uViewModelRot * oObjN);
+    vec3 H = normalize(L + V);
+
     float oNdl = max(0.0, dot(oN, L));
-    float oSpec = pow(max(1e-4, dot(oN, H)), 64.0);
+    float oNdv = max(0.0, dot(oN, V));
+    float oFres = pow(max(1.0 - oNdv, 1e-4), 3.4);
+    float oSpec = pow(max(1e-4, dot(oN, H)), 96.0);
 
-    vec3 deepWater = vec3(0.028, 0.105, 0.24);
-    vec3 midWater = vec3(0.055, 0.22, 0.38);
-    vec3 coastal = vec3(0.09, 0.46, 0.58);
-    float coastMix = smoothstep(0.32, 0.92, edgeFactor);
-    albedo = mix(deepWater, midWater, n1 * 0.65);
-    albedo = mix(albedo, coastal, coastMix * 0.78);
+    vec3 deepSea  = mix(vec3(0.032, 0.098, 0.225), vec3(0.014, 0.044, 0.112), darkPal);
+    vec3 midSea   = mix(vec3(0.052, 0.175, 0.340), vec3(0.025, 0.088, 0.185), darkPal);
+    vec3 lagoon   = mix(vec3(0.095, 0.435, 0.545), vec3(0.052, 0.265, 0.355), darkPal);
+    float coast = smoothstep(0.28, 0.94, edgeFactor) * coastGlow;
+    vec3 water = mix(deepSea, midSea, silk * 0.65);
+    water = mix(water, lagoon, coast * 0.80);
 
-    // Subtle animated coastal foam line hugging continents
-    float foam = smoothstep(0.76, 0.98, edgeFactor) * (0.45 + 0.55 * sin(uTime * 2.2 + n1 * 12.0));
-    albedo = mix(albedo, vec3(0.68, 0.88, 0.98), foam * 0.36);
+    float shoreGlow = smoothstep(0.82, 0.98, edgeFactor) * coastGlow * (0.65 + 0.35 * sin(uTime * 1.8 + silk * 8.0));
+    water = mix(water, vec3(0.54, 0.80, 0.90), shoreGlow * 0.30);
 
-    vec3 col = albedo * (0.28 + 0.88 * oNdl + fill * 0.65);
-    col += vec3(0.65, 0.88, 1.0) * oSpec * 0.58;
-    col += vec3(0.06, 0.24, 0.46) * fresnel * 0.55;
+    vec3 col = water * (ambientAmt * 1.55 + 0.92 * oNdl);
+    col += vec3(0.75, 0.92, 1.0) * oSpec * 0.52;
+    col += vec3(0.07, 0.24, 0.48) * oFres * (0.28 + 0.24 * atmoOn);
     outColor = vec4(col, 1.0);
     return;
   }
 
-  // --- PART 3: MOUNTAIN GLACIER FROZEN SUMMIT LAKE ---
+  // --- OPTIONAL LIVE 3D ROCK BUMP NORMAL ---
+  bool isCliff = partId > 1.5 && partId < 2.5;
+  vec3 N = normalize(vViewNormal);
+  if (rockDetail > 0.5 && partId < 2.5) {
+    float bStr = (elev > 2.5) ? 0.050 : (elev > 1.5 ? 0.036 : 0.024);
+    N = normalize(uViewModelRot * perturbRockN(vObjPos, baseObjN, bStr));
+  }
+  vec3 H = normalize(L + V);
+  float ndl = max(0.0, dot(N, L));
+  float ndv = max(0.0, dot(N, V));
+  float fresnel = pow(max(1.0 - ndv, 1e-4), 3.2);
+
+  // Sculptural lighting controlled live by ambientAmt (Shadow Depth!)
+  float wrapSun = clamp((dot(N, L) + mix(0.18, 0.06, darkPal)) / (1.0 + mix(0.18, 0.06, darkPal)), 0.0, 1.0);
+  vec3 fillDir = normalize(vec3(0.68, -0.30, 0.45));
+  float coolFill = max(0.0, dot(N, fillDir));
+  float rimAmt = pow(max(1.0 - ndv, 1e-4), 2.8) * max(0.0, dot(N, normalize(vec3(-0.35, 0.72, -0.20))));
+  vec3 ambCol = vec3(ambientAmt * 0.88, ambientAmt * 1.02, ambientAmt * 1.48);
+  vec3 litEnv = ambCol
+              + vec3(1.06, 0.98, 0.90) * wrapSun
+              + vec3(0.20, 0.34, 0.58) * coolFill * (0.14 + ambientAmt * 1.1)
+              + vec3(0.50, 0.74, 1.00) * rimAmt * (0.12 + 0.22 * atmoOn);
+
+  vec3 albedo = vec3(0.12);
+  vec3 emission = vec3(0.0);
+  float specPow = 46.0;
+  float specStr = 0.11;
+
+  // --- PART 3: MOUNTAIN GLACIER CRYSTAL SUMMIT MIRROR ---
   if (partId > 2.5 && partId < 3.5) {
     if (isGlacRuptured > 0.5) {
-      vec3 wetIce = vec3(0.06, 0.26, 0.38);
-      albedo = wetIce;
-      emission = vec3(0.16, 0.78, 1.05) * (0.35 + quenchFlash * 1.6 + 0.15 * pulse);
-      specPow = 96.0; specStr = 0.65;
+      albedo = vec3(0.06, 0.22, 0.33);
+      emission = vec3(0.16, 0.75, 1.02) * (0.32 + quenchFlash * 1.45);
+      specPow = 100.0; specStr = 0.72;
     } else {
-      float iceSwirl = fbm3(vObjPos * 24.0 + vec3(0.0, uTime * 0.12, 0.0));
-      albedo = mix(vec3(0.38, 0.82, 0.98), vec3(0.86, 0.98, 1.0), iceSwirl);
-      emission = mix(vec3(0.18, 0.65, 0.92), vec3(0.65, 1.15, 1.38), iceSwirl * (0.65 + 0.35 * pulse));
-      specPow = 90.0; specStr = 0.75;
+      vec3 centerMirror = vec3(0.32, 0.82, 0.96);
+      vec3 rimFrost     = vec3(0.80, 0.95, 1.00);
+      albedo = mix(centerMirror, rimFrost, smoothstep(0.18, 0.48, radial) * 0.85);
+      emission = mix(vec3(0.14, 0.54, 0.76), vec3(0.40, 0.86, 1.04), 0.55 + 0.45 * pulse) * 0.58;
+      specPow = 110.0; specStr = 0.82;
     }
   }
-  // --- PART 4: SUPER-CALDERA MOLTEN MAGMA BOWL ---
+  // --- PART 4: SUPER-CALDERA REAL MOLTEN VOLCANIC LAVA LAKE ---
   else if (partId > 3.5 && partId < 4.5) {
     if (isQuenched > 0.5) {
-      albedo = vec3(0.12, 0.25, 0.34);
-      emission = vec3(0.10, 0.48, 0.65) * (0.25 + quenchFlash * 1.2);
-      specPow = 72.0; specStr = 0.55;
+      albedo = vec3(0.08, 0.18, 0.28);
+      emission = vec3(0.12, 0.52, 0.72) * (0.25 + quenchFlash * 1.15);
+      specPow = 90.0; specStr = 0.65;
     } else {
-      float conv = fbm3(vObjPos * 28.0 + vec3(uTime * 0.35, -uTime * 0.22, uTime * 0.18));
-      float crust = smoothstep(0.36, 0.72, conv);
+      // Authentic churning magma lake filling the ENTIRE hexagon (zero border collar!):
+      // dark cooling basalt crust islands drifting atop fiery crimson-orange-gold lava!
       float awake = isToppled > 0.5 ? 1.0 : 0.0;
-      vec3 magmaDark = vec3(0.45, 0.12, 0.02);
-      vec3 magmaGold = mix(vec3(1.55, 0.65, 0.08), vec3(2.85, 2.25, 0.68), crust);
-      if (awake > 0.5) {
-        magmaGold = mix(vec3(2.4, 1.25, 0.22), vec3(3.8, 3.1, 1.15), crust);
-      }
-      albedo = vec3(0.08, 0.04, 0.03);
-      emission = mix(magmaDark, magmaGold, 0.35 + 0.65 * (0.7 + 0.3 * pulse)) * mix(0.95, 1.42, awake);
-      emission += vec3(1.4, 1.0, 0.4) * hitFlash * 0.9;
+      float rNorm = clamp(radial / 0.96, 0.0, 1.0);
+      vec3 drift = vec3(uTime * 0.16, -uTime * 0.11, uTime * 0.09);
+      vec3 warp = vec3(
+        silkFbm(vObjPos * 18.0 + drift),
+        silkFbm(vObjPos * 18.0 - drift * 0.8 + vec3(4.3, 1.7, 2.9)),
+        silkFbm(vObjPos * 18.0 + drift * 0.6 + vec3(8.1, 6.2, 1.4))
+      ) - 0.5;
+      float lavaCells = ridged2(vObjPos * 22.0 + warp * 1.45 + drift * 0.5);
+      float crustBreak = smoothstep(mix(0.32, 0.12, awake), mix(0.76, 0.50, awake), lavaCells);
+      float edgeGlow = smoothstep(0.78, 0.98, rNorm) * 0.55;
+      float heatField = clamp(max(crustBreak, edgeGlow) + (1.0 - rNorm) * 0.16, 0.0, 1.0);
+
+      // Dark charred basalt skin floating on magma
+      albedo = mix(vec3(0.035, 0.024, 0.025), vec3(0.09, 0.04, 0.028), heatField * 0.6);
+
+      // Real blackbody lava palette: deep volcanic crimson -> vivid magma orange -> incandescent molten yellow-orange!
+      vec3 darkCrust  = vec3(0.12, 0.012, 0.004);
+      vec3 crimson    = vec3(1.15, 0.14, 0.02);
+      vec3 magmaOrg   = vec3(2.35, 0.68, 0.06);
+      vec3 whiteMagma = vec3(3.35, 1.95, 0.48);
+
+      vec3 lavaEm = mix(darkCrust, crimson, smoothstep(0.12, 0.44, heatField));
+      lavaEm = mix(lavaEm, magmaOrg, smoothstep(0.42, 0.76, heatField));
+      lavaEm = mix(lavaEm, whiteMagma, smoothstep(0.76, 0.98, heatField) * mix(0.65, 1.0, awake));
+
+      emission = lavaEm * mix(0.92, 1.45, awake) * (0.90 + 0.10 * pulse);
+      emission += vec3(1.6, 0.85, 0.22) * hitFlash * 0.85;
+      specPow = 42.0; specStr = 0.20;
     }
   }
-  // --- PART 5: SUPER-CALDERA OBSIDIAN RIM COLLAR ---
+  // --- PART 5: SLEEK BEVELED CHARRED OBSIDIAN CALDERA LIP ---
   else if (partId > 4.5) {
-    albedo = vec3(0.09, 0.075, 0.085) * (0.85 + 0.3 * n1);
-    float innerRim = 1.0 - smoothstep(0.42, 0.56, radial);
+    albedo = vec3(0.055, 0.048, 0.058);
+    float innerEdge = 1.0 - smoothstep(0.40, 0.50, radial);
     if (isQuenched > 0.5) {
-      emission = vec3(0.18, 0.72, 0.92) * innerRim * 0.55;
+      emission = vec3(0.18, 0.68, 0.88) * innerEdge * 0.48;
     } else {
-      float goldTrim = innerRim * (0.72 + 0.28 * pulse);
-      emission = vec3(1.9, 1.22, 0.22) * goldTrim * mix(0.8, 1.45, isToppled);
+      // Warm orange-red lava underglow illuminating the inner obsidian crater rim!
+      emission = vec3(1.85, 0.55, 0.08) * innerEdge * (0.72 + 0.28 * pulse) * mix(0.90, 1.50, isToppled);
     }
-    specPow = 54.0; specStr = 0.35;
+    specPow = 64.0; specStr = 0.34;
   }
-  // --- PART 1 & 2: TECTONIC CRUST (Plain / Hill / Mountain / Glacier Slope / Cliff) ---
+  // --- PART 1 & 2: SCULPTURAL CRUST ---
   else {
-    bool isCliff = partId > 1.5 && partId < 2.5;
     bool isGlacSlope = isGlacier > 0.5;
-    float heatT = (isQuenched > 0.5 || isGlacSlope) ? 0.0 : clamp((curStress - 0.20) / 0.68, 0.0, 1.0);
+    float heatT = (isQuenched > 0.5 || isGlacSlope) ? 0.0 : clamp((curStress - 0.24) / 0.66, 0.0, 1.0);
 
     if (isGlacSlope) {
       if (isGlacRuptured > 0.5) {
-        albedo = mix(vec3(0.11, 0.28, 0.38), vec3(0.18, 0.44, 0.56), n1);
-        emission = vec3(0.16, 0.72, 0.96) * (0.28 + quenchFlash * 1.4);
-        specPow = 82.0; specStr = 0.62;
-      } else {
-        vec3 iceBase = mix(vec3(0.30, 0.62, 0.80), vec3(0.76, 0.93, 0.99), n1 * 0.65 + (1.0 - smoothstep(0.20, 0.75, radial)) * 0.35);
-        albedo = isCliff ? iceBase * 0.68 : iceBase;
-        emission = vec3(0.14, 0.50, 0.72) * (0.18 + 0.14 * fresnel + 0.08 * pulse);
-        specPow = 72.0; specStr = 0.62;
-        if (hitFlash > 0.12) emission += vec3(0.8, 1.6, 2.1) * hitFlash * 0.6;
-      }
-    } else if (isToppled > 0.5) {
-      // Erupted volcanic crater cooling over eruptAge (0 -> 1)
-      float cool = smoothstep(0.0, 1.25, eruptAge);
-      vec3 scorched = vec3(0.10, 0.075, 0.075) * (0.78 + 0.44 * n1);
-      albedo = isCaldera > 0.5 ? scorched * 1.15 : scorched;
-      float crack = fissurePattern(fuv, radial, n1, 0.88, uDirectionalFaults);
-      vec3 hotLava = mix(vec3(2.8, 1.45, 0.35), vec3(1.15, 0.28, 0.05), cool);
-      emission = hotLava * (crack * mix(1.0, 0.34, cool) + hitFlash * 0.9 + (1.0 - cool) * 0.32);
-      if (isCaldera > 0.5) {
-        emission += vec3(1.3, 0.85, 0.15) * (0.35 + 0.25 * (1.0 - cool));
-      }
-      specPow = 36.0; specStr = 0.16;
-    } else {
-      // Intact Plain / Hill / Mountain rock palette
-      vec3 plainCol = mix(vec3(0.12, 0.15, 0.20), vec3(0.19, 0.22, 0.27), n1);
-      vec3 hillCol  = mix(vec3(0.28, 0.24, 0.21), vec3(0.41, 0.36, 0.30), n1);
-      vec3 mtnCol   = mix(vec3(0.38, 0.40, 0.45), vec3(0.62, 0.65, 0.70), n1 * 0.65 + (1.0 - radial) * 0.35);
-
-      albedo = elev < 1.5 ? plainCol : elev < 2.5 ? hillCol : mtnCol;
-
-      // Subtle alpine frost on unheated tall mountain ridges
-      if (elev > 2.5 && heatT < 0.58 && isQuenched < 0.5 && !isCliff) {
-        float snow = (1.0 - smoothstep(0.08, 0.46, radial)) * (0.55 + 0.45 * n2);
-        albedo = mix(albedo, vec3(0.78, 0.85, 0.92), snow * 0.58);
-      }
-
-      // Dusty ochre Ash Basin silt overlay
-      if (ash > 0.12 && isQuenched < 0.5) {
-        float ab = clamp(ash * 0.88, 0.0, 0.86);
-        vec3 ashCol = mix(vec3(0.56, 0.47, 0.34), vec3(0.72, 0.61, 0.46), n2);
-        albedo = mix(albedo, ashCol, ab);
-      }
-
-      // Cliff walls darker with subtle horizontal geological strata
-      if (isCliff) {
-        float strata = 0.72 + 0.28 * sin(length(vObjPos) * 260.0 + n1 * 3.0);
-        albedo *= 0.58 * strata;
-      }
-
-      // Subtle Voronoi plate boundary darkening near tectonic seams
-      float seamDark = (bType > 0.5 && radial > 0.72) ? 0.64 : 1.0;
-      albedo *= mix(1.0, seamDark, smoothstep(0.72, 0.96, radial));
-
-      // Wet quenched basalt overrides heat & gleams glossy blue-slate!
-      if (isQuenched > 0.5) {
-        albedo = mix(albedo * 0.35, vec3(0.08, 0.22, 0.34), 0.72);
-        emission = vec3(0.18, 0.85, 1.15) * (quenchFlash * 1.45 + 0.10 * smoothstep(0.75, 0.98, radial));
+        albedo = vec3(0.09, 0.25, 0.36);
+        emission = vec3(0.14, 0.66, 0.92) * (0.24 + quenchFlash * 1.35);
         specPow = 96.0; specStr = 0.68;
       } else {
-        // Warm sub-surface thermal tint on fragile magma zones
-        albedo = mix(albedo, albedo + vec3(0.18, 0.05, -0.04), heatT * 0.65);
+        vec3 baseIce = mix(vec3(0.32, 0.72, 0.88), vec3(0.20, 0.56, 0.76), darkPal * 0.5);
+        vec3 topFrost = vec3(0.84, 0.95, 1.00);
+        float ridgeT = 1.0 - smoothstep(0.45, 0.96, radial);
+        albedo = mix(baseIce, topFrost, ridgeT * 0.72 + silk * 0.18);
+        if (isCliff) albedo *= 0.68;
+        emission = vec3(0.12, 0.44, 0.66) * (0.20 + 0.18 * fresnel);
+        specPow = 96.0; specStr = 0.68;
+        if (hitFlash > 0.12) emission += vec3(0.65, 1.45, 1.95) * hitFlash * 0.55;
+      }
+    } else if (isToppled > 0.5) {
+      float cool = smoothstep(0.0, 1.30, eruptAge);
+      albedo = mix(vec3(0.065, 0.055, 0.068), vec3(0.11, 0.08, 0.085), silk);
+      vec2 kv = computeFaultVein(fuv, vObjPos, radial, fineSilk, 0.90, uDirectionalFaults, min(veinStyle, 1.0));
+      vec3 emberCol = mix(vec3(2.4, 1.25, 0.30), vec3(1.05, 0.28, 0.06), cool);
+      emission = emberCol * (kv.x * mix(1.0, 0.42, cool) + hitFlash * 0.75 + (1.0 - cool) * 0.24);
+      if (isCaldera > 0.5) {
+        emission += vec3(1.25, 0.85, 0.20) * (0.30 + 0.20 * (1.0 - cool));
+      }
+      specPow = 48.0; specStr = 0.18;
+    } else {
+      // Harmonious dark-obsidian vs twilight palette controlled smoothly by darkPal
+      float texMix = rockDetail > 0.5 ? (rMicro * 0.65 + silk * 0.35) : (silk * 0.75);
+      if (elev < 1.5) {
+        vec3 pLo = mix(vec3(0.145, 0.175, 0.235), vec3(0.082, 0.100, 0.138), darkPal);
+        vec3 pHi = mix(vec3(0.205, 0.238, 0.305), vec3(0.135, 0.158, 0.202), darkPal);
+        albedo = mix(pLo, pHi, texMix);
+        specPow = 48.0; specStr = 0.14;
+      } else if (elev < 2.5) {
+        vec3 hLo = mix(vec3(0.34, 0.29, 0.27), vec3(0.21, 0.175, 0.165), darkPal);
+        vec3 hHi = mix(vec3(0.46, 0.39, 0.34), vec3(0.32, 0.265, 0.235), darkPal);
+        vec3 baseHill = mix(hLo, hHi, texMix);
+        float stepLift = 1.0 - smoothstep(0.60, 0.72, radial);
+        albedo = baseHill * (0.92 + 0.14 * stepLift);
+        specPow = 36.0; specStr = 0.10;
+      } else {
+        vec3 mLo = mix(vec3(0.36, 0.39, 0.46), vec3(0.22, 0.245, 0.295), darkPal);
+        vec3 mHi = mix(vec3(0.50, 0.53, 0.60), vec3(0.36, 0.385, 0.445), darkPal);
+        albedo = mix(mLo, mHi, texMix);
+        if (snowCaps > 0.5 && heatT < 0.58 && isQuenched < 0.5 && !isCliff) {
+          float snowCap = 1.0 - smoothstep(0.18, 0.54, radial + (silk - 0.5) * 0.10);
+          vec3 snowCol = mix(vec3(0.90, 0.93, 0.97), vec3(0.76, 0.81, 0.88), darkPal * 0.6);
+          albedo = mix(albedo, snowCol, snowCap * 0.80);
+        }
+        specPow = 52.0; specStr = 0.16;
+      }
 
-        // Directional or radial glowing magma fissures!
-        float crackStrength = clamp(max(heatT, nearMiss * 0.85), 0.0, 1.0);
-        float crack = fissurePattern(fuv, radial, n1, crackStrength, uDirectionalFaults);
-        if (crackStrength > 0.20) {
-          float glowIntensity = smoothstep(0.20, 0.92, crackStrength) * (0.78 + 0.22 * pulse);
-          vec3 coolCrack = vec3(0.55, 0.64, 0.76) * 0.28;
-          vec3 magmaCrack = mix(vec3(1.15, 0.30, 0.04), vec3(2.45, 1.55, 0.36), glowIntensity);
-          emission += mix(coolCrack, magmaCrack, smoothstep(0.24, 0.55, crackStrength)) * crack * (0.55 + glowIntensity * 0.85);
-        } else if (uDirectionalFaults > 0.5 && !isCliff) {
-          // Subtle cool fault grain lines even on sturdy crust so players can read wave direction!
-          float subtleLine = fissurePattern(fuv, radial, n1, 0.10, 1.0);
-          emission += vec3(0.12, 0.17, 0.24) * subtleLine * 0.42;
+      // Velvety warm ochre-bronze Ash Basin silk coating
+      if (ash > 0.14 && isQuenched < 0.5) {
+        float ab = clamp((ash - 0.12) * 0.98, 0.0, 0.86);
+        vec3 aLo = mix(vec3(0.64, 0.54, 0.42), vec3(0.44, 0.36, 0.27), darkPal);
+        vec3 aHi = mix(vec3(0.76, 0.66, 0.52), vec3(0.58, 0.48, 0.36), darkPal);
+        albedo = mix(albedo, mix(aLo, aHi, silk * 0.65), ab);
+        specStr *= (1.0 - ab * 0.7);
+      }
+
+      if (isCliff) {
+        albedo *= 0.58;
+      }
+
+      if (isQuenched > 0.5) {
+        // Unmistakable flooded glacial quench zone: bright wet teal-aqua sheen + crisp cyan shoreline rim!
+        vec3 floodedCol = mix(vec3(0.08, 0.34, 0.50), vec3(0.16, 0.52, 0.68), silk * 0.7);
+        albedo = mix(albedo * 0.25, floodedCol, 0.86);
+        float shoreRim = smoothstep(0.70, 0.96, radial);
+        float waterShimmer = 0.5 + 0.5 * sin(vObjPos.x * 32.0 + vObjPos.z * 28.0 - uTime * 2.6);
+        emission = vec3(0.18, 0.88, 1.18) * (0.22 + shoreRim * 0.52 + waterShimmer * 0.14 + quenchFlash * 1.55);
+        specPow = 128.0; specStr = 0.86;
+      } else if (!isCliff) {
+        float activeHeat = clamp(max(heatT, nearMiss * 0.80), 0.0, 1.0);
+        vec2 kv = computeFaultVein(fuv, vObjPos, radial, fineSilk, activeHeat, uDirectionalFaults, veinStyle);
+
+        // Dark etched fracture trough / directional chevron groove in cool & warm stone
+        if (uDirectionalFaults > 0.5) {
+          albedo = mix(albedo, albedo * 0.52, kv.y * 0.62);
         }
 
-        // Hit flash pulse
+        // Subtle cool-plate directional cue for Styles 3 & 4 so low-stress plates cleanly show their fault axis
+        if (uDirectionalFaults > 0.5 && veinStyle > 2.5 && activeHeat <= 0.36 && faultInt > 0.01) {
+          float coolStr = veinStyle > 3.5 ? 0.58 : 0.36;
+          emission += vec3(0.28, 0.44, 0.68) * kv.x * coolStr * faultInt;
+        }
+
+        // Real fiery volcanic ember -> magma-orange -> white-amber fissure glow
+        if (activeHeat > 0.36 && faultInt > 0.01) {
+          float warmT = smoothstep(0.36, 0.70, activeHeat);
+          float hotT  = smoothstep(0.66, 0.96, activeHeat);
+          vec3 deepCrimson = vec3(1.15, 0.15, 0.02);
+          vec3 magmaOrange = vec3(2.35, 0.78, 0.10);
+          vec3 hotGold     = vec3(3.15, 2.05, 0.60);
+          vec3 veinCol     = mix(deepCrimson, magmaOrange, hotT);
+          veinCol          = mix(veinCol, hotGold, pow(max(kv.x, 1e-4), 2.4) * hotT * 0.75);
+          float glowAmt    = (0.36 * warmT + 1.02 * hotT) * (0.86 + 0.14 * pulse) * faultInt;
+          emission += veinCol * kv.x * glowAmt;
+        }
+
+        if (heatT > 0.55) {
+          albedo = mix(albedo, albedo + vec3(0.09, 0.02, -0.015), smoothstep(0.55, 0.92, heatT) * 0.48);
+        }
+
         if (hitFlash > 0.05) {
-          emission += vec3(1.9, 1.05, 0.28) * hitFlash * 0.62;
+          emission += vec3(1.85, 0.85, 0.22) * hitFlash * 0.55;
         }
       }
     }
   }
 
-  // Subtle tile edge rim definition for crisp geodesic readability
-  float borderRim = smoothstep(0.84, 0.99, radial);
-  if (partId < 2.5) {
-    float edgeDark = (bType > 0.5) ? 0.52 : 0.72;
-    albedo *= mix(1.0, edgeDark, borderRim * 0.65);
+  // Toggleable precision-milled hex bevel catchlight & seam shadow
+  float outerSeam = smoothstep(0.88, 0.99, radial);
+  float bevelCatch = smoothstep(0.78, 0.87, radial) * (1.0 - smoothstep(0.87, 0.94, radial));
+  if (partId < 2.5 && !isCliff && hexBevels > 0.5) {
+    albedo += vec3(0.065, 0.075, 0.095) * bevelCatch * (0.30 + 0.70 * ndl);
+    float seamDark = (bType > 0.5) ? 0.54 : 0.76;
+    albedo *= mix(1.0, seamDark, outerSeam * 0.68);
   }
 
   // Zero-Number Post-Run Critical Near-Miss Bridge Highlight (>= 72% stress closed!)
   if (uPostRunDone > 0.5 && isToppled < 0.5 && isQuenched < 0.5 && isGlacier < 0.5 && nearMiss >= 0.72) {
-    float nmPulse = 0.55 + 0.45 * sin(uTime * 6.5 + vTileMeta.x);
-    float nmRim = smoothstep(0.72, 0.96, radial);
-    emission += vec3(2.2, 1.72, 0.68) * nmRim * nmPulse * 1.15;
-    emission += vec3(1.2, 0.72, 0.18) * nmPulse * 0.24;
-  } else if (nearMiss > 0.18 && isToppled < 0.5 && isQuenched < 0.5 && isGlacier < 0.5) {
-    float nmRim = smoothstep(0.80, 0.98, radial);
-    emission += vec3(1.3, 0.52, 0.10) * nmRim * nearMiss * 0.65;
+    float nmPulse = 0.55 + 0.45 * sin(uTime * 5.8 + vTileMeta.x);
+    float nmRim = smoothstep(0.78, 0.96, radial);
+    emission += vec3(2.15, 1.68, 0.62) * nmRim * nmPulse * 1.05;
+  } else if (nearMiss > 0.24 && isToppled < 0.5 && isQuenched < 0.5 && isGlacier < 0.5) {
+    float nmRim = smoothstep(0.84, 0.98, radial);
+    emission += vec3(1.25, 0.50, 0.12) * nmRim * nearMiss * 0.46;
   }
 
-  // Prior-Best Footprint Ghost (while aiming next run)
+  // Prior-Best Footprint Ghost (subtle outline below bloom threshold)
   if (uShowBestGhost > 0.5 && bestGhost > 0.5 && partId < 2.5) {
-    float gRim = smoothstep(0.74, 0.96, radial);
-    emission += vec3(1.45, 1.10, 0.30) * (gRim * 0.82 + 0.10);
+    float gRim = smoothstep(0.80, 0.96, radial);
+    emission += vec3(0.58, 0.45, 0.14) * (gRim * 0.65);
   }
 
-  // Hover targeting rim (cyan warning on Glacier Lakes, crisp gold-white on crust)
-  if (isHover > 0.5 && partId < 2.5) {
-    float hRim = smoothstep(0.70, 0.96, radial);
-    vec3 hCol = isGlacier > 0.5 ? vec3(0.55, 1.65, 2.2) : vec3(1.9, 1.68, 1.12);
-    emission += hCol * (hRim * 1.05 + 0.14);
+  // Hover targeting rim (hv > 0.8) | Glacier Flood Warning (0.4 < hv < 0.8) | Super-Caldera Boost Preview (0.1 < hv < 0.4)
+  if (isHover > 0.80 && partId < 4.5) {
+    float hRim = smoothstep(0.76, 0.96, radial);
+    vec3 hCol = isGlacier > 0.5 ? vec3(0.48, 1.72, 2.25) : isCaldera > 0.5 ? vec3(2.55, 1.45, 0.35) : vec3(2.0, 1.82, 1.28);
+    emission += hCol * (hRim * 1.05 + 0.10);
+  } else if (isHover > 0.40 && partId < 4.5) {
+    // Live pre-strike Glacier warning: these downhill valley tiles will be flooded & suppressed!
+    float warnPulse = 0.55 + 0.45 * sin(uTime * 6.5 - radial * 4.0);
+    float wRim = smoothstep(0.68, 0.96, radial);
+    albedo = mix(albedo, vec3(0.10, 0.40, 0.58), 0.45 * warnPulse);
+    emission += vec3(0.24, 1.15, 1.55) * (wRim * 0.72 + 0.14) * warnPulse;
+  } else if (isHover > 0.12 && partId < 4.5) {
+    // Live pre-strike Super-Caldera boost preview: plates blasted by this caldera's boosted eruption!
+    float calPulse = 0.55 + 0.45 * sin(uTime * 5.8 - radial * 3.5);
+    float cRim = smoothstep(0.70, 0.96, radial);
+    albedo = mix(albedo, vec3(0.32, 0.14, 0.05), 0.35 * calPulse);
+    emission += vec3(2.15, 1.05, 0.22) * (cRim * 0.62 + 0.10) * calPulse;
   }
 
-  // 3D Planetary Thermal Heatmap Overlay (retains sculpted 3D relief underneath!)
-  if (uHeatmapActive > 0.5 && heatMapNorm >= 0.0 && partId < 3.5) {
+  // 3D Planetary Thermal Heatmap Overlay
+  if (uHeatmapActive > 0.5 && heatMapNorm >= 0.0 && partId < 4.5) {
     vec3 hCol = heatmapPalette(heatMapNorm);
-    float scan = 0.90 + 0.10 * sin(vObjPos.y * 52.0 - uTime * 3.8);
+    float scan = 0.94 + 0.06 * sin(vObjPos.y * 44.0 - uTime * 3.2);
     float hMix = isToppled > 0.5 ? 0.52 : 0.76;
-    albedo = mix(albedo, hCol * scan * 0.72, hMix);
-    emission = mix(emission * 0.35, hCol * smoothstep(0.65, 1.0, heatMapNorm) * 0.78 * scan, hMix);
-    if (heatMapNorm > 0.90 && borderRim > 0.2) {
-      emission += vec3(1.8, 1.65, 0.85) * borderRim * 0.9;
+    albedo = mix(albedo, hCol * scan * 0.74, hMix);
+    emission = mix(emission * 0.20, hCol * smoothstep(0.68, 1.0, heatMapNorm) * 0.72 * scan, hMix);
+    if (heatMapNorm > 0.90 && outerSeam > 0.15) {
+      emission += vec3(1.9, 1.7, 0.85) * outerSeam * 0.85;
     }
   }
 
-  // Combine PBR lighting + specular + Fresnel + HDR emission
   float spec = pow(max(1e-4, dot(N, H)), specPow) * specStr;
-  vec3 col = albedo * litEnv + vec3(0.95, 0.96, 1.0) * spec + emission;
-
-  // Subtle atmospheric rim scattering hugging the planet silhouette
-  col += vec3(0.18, 0.48, 0.92) * fresnel * 0.28;
+  vec3 col = albedo * litEnv + vec3(0.96, 0.97, 1.0) * spec + emission;
+  if (atmoOn > 0.5) {
+    col += vec3(0.14, 0.40, 0.82) * fresnel * (0.16 + 0.10 * (1.0 - darkPal));
+  }
 
   outColor = vec4(col, 1.0);
 }`;
@@ -691,6 +907,7 @@ uniform vec3 uSunDir;
 uniform vec4 uFarWaves[12]; // xyz = view-space direction, w = intensity
 uniform int uFarCount;
 uniform float uTime;
+uniform float uAtmoStrength;
 out vec4 outColor;
 
 void main() {
@@ -700,7 +917,7 @@ void main() {
   float rim = clamp(1.0 - max(0.0, dot(-N, V)), 1e-4, 1.0);
   float glow = pow(rim, 3.2) * smoothstep(0.0, 0.45, 1.0 - rim);
   float sunBias = 0.62 + 0.38 * max(0.0, dot(normalize(vViewPos.xy + vec2(1e-5)), uSunDir.xy));
-  vec3 col = mix(vec3(0.08, 0.32, 0.78), vec3(0.28, 0.72, 1.15), pow(rim, 2.0)) * glow * sunBias * 1.15;
+  vec3 col = mix(vec3(0.08, 0.32, 0.78), vec3(0.28, 0.72, 1.15), pow(rim, 2.0)) * glow * sunBias * 1.05 * uAtmoStrength;
 
   // Far-side eruption horizon aurora glow!
   if (uFarCount > 0) {
@@ -788,15 +1005,19 @@ precision highp float;
 in vec2 vUV;
 uniform sampler2D uTex;
 uniform float uThreshold;
+uniform float uGain;
 out vec4 outColor;
 void main() {
   vec3 c = texture(uTex, vUV).rgb;
+  // Use max-channel + luma blend so saturated red/orange magma & cyan glaciers bloom vividly!
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float peak = max(c.r, max(c.g, c.b));
+  float energy = mix(luma, peak, 0.58);
   float knee = uThreshold * 0.45;
-  float soft = clamp((luma - uThreshold + knee) / (2.0 * knee + 1e-5), 0.0, 1.0);
+  float soft = clamp((energy - uThreshold + knee) / (2.0 * knee + 1e-5), 0.0, 1.0);
   soft = soft * soft;
-  float contrib = max(soft * knee, luma - uThreshold) / max(luma, 1e-4);
-  outColor = vec4(c * clamp(contrib, 0.0, 1.25), 1.0);
+  float contrib = max(soft * knee, energy - uThreshold) / max(energy, 1e-4);
+  outColor = vec4(c * clamp(contrib * uGain, 0.0, 2.2), 1.0);
 }`;
 
   const BLUR_FS = `#version 300 es
@@ -820,6 +1041,8 @@ in vec2 vUV;
 uniform sampler2D uScene;
 uniform sampler2D uBloomHalf;
 uniform sampler2D uBloomQuarter;
+uniform float uExposure;
+uniform float uBloomStrength;
 out vec4 outColor;
 
 vec3 acesFilm(vec3 x) {
@@ -828,14 +1051,16 @@ vec3 acesFilm(vec3 x) {
 
 void main() {
   vec3 hdr = texture(uScene, vUV).rgb;
-  vec3 b1 = texture(uBloomHalf, vUV).rgb;
-  vec3 b2 = texture(uBloomQuarter, vUV).rgb;
-  hdr += b1 * 0.40 + b2 * 0.52;
+  if (uBloomStrength > 0.001) {
+    vec3 b1 = texture(uBloomHalf, vUV).rgb;
+    vec3 b2 = texture(uBloomQuarter, vUV).rgb;
+    hdr += (b1 * 0.65 + b2 * 0.95) * uBloomStrength;
+  }
 
   // Subtle cinematic vignette
   vec2 centered = vUV * 2.0 - 1.0;
-  float vig = 1.0 - smoothstep(0.68, 1.48, length(centered)) * 0.26;
-  vec3 mapped = acesFilm(hdr * vig * 1.04);
+  float vig = 1.0 - smoothstep(0.66, 1.46, length(centered)) * 0.30;
+  vec3 mapped = acesFilm(hdr * vig * uExposure);
   // Crisp sRGB output
   vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
   outColor = vec4(srgb, 1.0);
@@ -1011,8 +1236,23 @@ void main() {
 
       const pickList = [];
       const baseR = 0.996;
-      const rimR = isGlac ? 1.072 : (eTier === 3 ? 1.070 : eTier === 2 ? 1.048 : 1.022);
-      const colRimR = isGlac ? 1.032 : (eTier === 3 ? 1.026 : eTier === 2 ? 1.016 : 1.010);
+
+      // Compute geological mountain-range prominence (visual-only height variety: isolated peaks -> range shoulders -> towering Himalayan spines!)
+      const crustNbrs = planet.adjCrust[i] || [];
+      let mtnNbrs = 0, hillNbrs = 0;
+      for (let m = 0; m < crustNbrs.length; m++) {
+        const ne = planet.elev[crustNbrs[m]];
+        if (ne === 3) mtnNbrs++;
+        else if (ne === 2) hillNbrs++;
+      }
+      // Mountain tier prominence: 0 (standalone peak) .. 1 (core spine of a mountain chain!)
+      const mtnProm = clamp((mtnNbrs * 0.34 + hillNbrs * 0.09) + hash01(i * 17.3 + planet.seed * 0.013) * 0.35, 0, 1);
+      const hillProm = clamp((mtnNbrs * 0.26 + hillNbrs * 0.10) + hash01(i * 11.9 + planet.seed * 0.017) * 0.35, 0, 1);
+
+      const rimR = isGlac
+        ? (1.066 + mtnProm * 0.016)
+        : (eTier === 3 ? (1.058 + mtnProm * 0.024) : eTier === 2 ? (1.040 + hillProm * 0.016) : 1.021);
+      const colRimR = isGlac ? 1.032 : (eTier === 3 ? 1.024 : eTier === 2 ? 1.015 : 1.010);
 
       // 1. Beveled cliff skirt connecting ocean base -> tile outer rim
       for (let c = 0; c < nc; c++) {
@@ -1040,14 +1280,14 @@ void main() {
           meta4, extra4, pickList);
       }
 
-      // 2. Sculpted top/peak geometry per geological feature!
+      // 2. Clean sculptural geometric silhouettes (celebrating the geodesic hexagons!)
       if (isGlac) {
-        // Faceted crystalline ice peak cradling a recessed glowing frozen summit lake!
-        const lakeFrac = 0.50;
-        const rimIceR = 1.124;
-        const lakeR = 1.100;
-        const colIceRim = 1.038;
-        const colLakeR = 1.022;
+        // Crisp crystalline faceted ice peak cradling a luminous sunken mirror summit tarn (height varies with range!)
+        const lakeFrac = 0.52;
+        const rimIceR = 1.106 + mtnProm * 0.036;
+        const lakeR = rimIceR - 0.014;
+        const colIceRim = 1.036;
+        const colLakeR = 1.024;
         const lakeCenter = scaleVec(cn, lakeR);
         const colLakeCenter = scaleVec(cn, colLakeR);
 
@@ -1062,7 +1302,7 @@ void main() {
           const crA = insetCorner(cn, corners[c], lakeFrac, colIceRim);
           const crB = insetCorner(cn, corners[n], lakeFrac, colIceRim);
 
-          // Ice slope facets
+          // Clean faceted glacial crystal slopes
           pushTri(oA, oB, rB, coA, coB, crB, cn,
             [0.97, cAlong[c] * 0.97, cPerp[c] * 0.97, 1.0],
             [0.97, cAlong[n] * 0.97, cPerp[n] * 0.97, 1.0],
@@ -1074,21 +1314,37 @@ void main() {
             [lakeFrac, cAlong[c] * lakeFrac, cPerp[c] * lakeFrac, 1.0],
             meta4, extra4, pickList);
 
-          // Recessed bright frozen lake pool (partId = 3)
+          // Recessed bright mirror summit lake (partId = 3)
           pushTri(lakeCenter, rA, rB, colLakeCenter, crA, crB, cn,
             [0.0, 0.0, 0.0, 3.0],
             [lakeFrac, cAlong[c] * lakeFrac, cPerp[c] * lakeFrac, 3.0],
             [lakeFrac, cAlong[n] * lakeFrac, cPerp[n] * lakeFrac, 3.0],
             meta4, extra4, pickList);
         }
-      } else if (eTier === 3 && !isCald) {
-        // Dramatic faceted 3D pyramidal granite mountain peak!
-        const jitterA = (hash01(i * 19.3 + 1.1) - 0.5) * 0.020;
-        const jitterB = (hash01(i * 31.7 + 4.9) - 0.5) * 0.020;
-        const apexDir = norm3(cn[0] + fu[0] * jitterA + fv[0] * jitterB,
-                              cn[1] + fu[1] * jitterA + fv[1] * jitterB,
-                              cn[2] + fu[2] * jitterA + fv[2] * jitterB);
-        const apexR = 1.132 + hash01(i * 7.7) * 0.014;
+      } else if (isCald) {
+        // Full-hexagon borderless churning molten lava lake (gently concave inside the hex!)
+        const lavaCenter = scaleVec(cn, rimR - 0.012);
+        const colCenter = scaleVec(cn, colRimR + 0.002);
+        for (let c = 0; c < nc; c++) {
+          const n = (c + 1) % nc;
+          const oA = insetCorner(cn, corners[c], 0.965, rimR);
+          const oB = insetCorner(cn, corners[n], 0.965, rimR);
+          const coA = insetCorner(cn, corners[c], 0.965, colRimR);
+          const coB = insetCorner(cn, corners[n], 0.965, colRimR);
+          pushTri(lavaCenter, oA, oB, colCenter, coA, coB, cn,
+            [0.0, 0.0, 0.0, 4.0],
+            [0.97, cAlong[c] * 0.97, cPerp[c] * 0.97, 4.0],
+            [0.97, cAlong[n] * 0.97, cPerp[n] * 0.97, 4.0],
+            meta4, extra4, pickList);
+        }
+      } else if (eTier === 3) {
+        // Varied multi-height faceted alpine peaks: low foothills (~1.104) -> mid peaks (~1.142) -> towering central spires (~1.186)!
+        const apexR = 1.102 + mtnProm * 0.084;
+        const jA = (hash01(i * 19.3 + 2.1) - 0.5) * 0.014;
+        const jB = (hash01(i * 29.7 + 4.3) - 0.5) * 0.014;
+        const apexDir = norm3(cn[0] + fu[0] * jA + fv[0] * jB,
+                              cn[1] + fu[1] * jA + fv[1] * jB,
+                              cn[2] + fu[2] * jA + fv[2] * jB);
         const apexP = scaleVec(apexDir, apexR);
         const colCenter = scaleVec(cn, 1.012);
 
@@ -1105,14 +1361,12 @@ void main() {
             meta4, extra4, pickList);
         }
       } else {
-        // Plain, Terraced Hill, or Super-Caldera base platform
-        const outerFrac = isCald ? 0.58 : (eTier === 2 ? 0.68 : 0.86);
-        const platR = isCald
-          ? (eTier === 3 ? 1.088 : eTier === 2 ? 1.064 : 1.032)
-          : (eTier === 2 ? 1.068 : 1.028);
-        const colPlatR = isCald ? 1.018 : (eTier === 2 ? 1.012 : 1.006);
-        const centerR = isCald ? platR : (eTier === 2 ? 1.072 : 1.029);
-        const colCenter = scaleVec(cn, isCald ? 1.012 : 1.004);
+        // Clean stepped Hill terrace (varied rolling height) or sleek Plain
+        const outerFrac = eTier === 2 ? 0.66 : 0.86;
+        const platR = eTier === 2 ? (1.056 + hillProm * 0.022) : 1.026;
+        const colPlatR = eTier === 2 ? 1.014 : 1.008;
+        const centerR = eTier === 2 ? platR + 0.005 : 1.027;
+        const colCenter = scaleVec(cn, 1.006);
 
         for (let c = 0; c < nc; c++) {
           const n = (c + 1) % nc;
@@ -1136,63 +1390,12 @@ void main() {
             [outerFrac, cAlong[c] * outerFrac, cPerp[c] * outerFrac, 1.0],
             meta4, extra4, pickList);
 
-          if (isCald) {
-            // Raised obsidian Super-Caldera collar (partId = 5) + recessed molten gold magma bowl (partId = 4)!
-            const innerFrac = 0.41;
-            const collarR = platR + 0.024;
-            const bowlR = platR + 0.004;
-            const colCollarR = 1.036;
-            const colBowlR = 1.028;
-
-            const rOutA = insetCorner(cn, corners[c], outerFrac, collarR);
-            const rOutB = insetCorner(cn, corners[n], outerFrac, collarR);
-            const rInA = insetCorner(cn, corners[c], innerFrac, collarR);
-            const rInB = insetCorner(cn, corners[n], innerFrac, collarR);
-            const bA = insetCorner(cn, corners[c], innerFrac * 0.92, bowlR);
-            const bB = insetCorner(cn, corners[n], innerFrac * 0.92, bowlR);
-
-            const crOutA = insetCorner(cn, corners[c], outerFrac, colCollarR);
-            const crOutB = insetCorner(cn, corners[n], outerFrac, colCollarR);
-            const crInA = insetCorner(cn, corners[c], innerFrac, colCollarR);
-            const crInB = insetCorner(cn, corners[n], innerFrac, colCollarR);
-            const cbA = insetCorner(cn, corners[c], innerFrac * 0.92, colBowlR);
-            const cbB = insetCorner(cn, corners[n], innerFrac * 0.92, colBowlR);
-
-            const outCollar = norm3(
-              (corners[c][0] + corners[n][0]) * 0.5 - cn[0],
-              (corners[c][1] + corners[n][1]) * 0.5 - cn[1],
-              (corners[c][2] + corners[n][2]) * 0.5 - cn[2]
-            );
-            // Outer obsidian wall
-            pushTri(iA, iB, rOutB, ciA, ciB, crOutB, outCollar,
-              [outerFrac, 0, 0, 5.0], [outerFrac, 0, 0, 5.0], [outerFrac, 0, 0, 5.0],
-              meta4, extra4, pickList);
-            pushTri(iA, rOutB, rOutA, ciA, crOutB, crOutA, outCollar,
-              [outerFrac, 0, 0, 5.0], [outerFrac, 0, 0, 5.0], [outerFrac, 0, 0, 5.0],
-              meta4, extra4, pickList);
-            // Collar crest ring
-            pushTri(rOutA, rOutB, rInB, crOutA, crOutB, crInB, cn,
-              [outerFrac, 0, 0, 5.0], [outerFrac, 0, 0, 5.0], [innerFrac, 0, 0, 5.0],
-              meta4, extra4, pickList);
-            pushTri(rOutA, rInB, rInA, crOutA, crInB, crInA, cn,
-              [outerFrac, 0, 0, 5.0], [innerFrac, 0, 0, 5.0], [innerFrac, 0, 0, 5.0],
-              meta4, extra4, pickList);
-            // Recessed molten magma bowl (partId = 4)
-            const bowlC = scaleVec(cn, bowlR - 0.004);
-            const colBowlC = scaleVec(cn, colBowlR + 0.004);
-            pushTri(bowlC, bA, bB, colBowlC, cbA, cbB, cn,
-              [0.0, 0.0, 0.0, 4.0],
-              [innerFrac, cAlong[c] * innerFrac, cPerp[c] * innerFrac, 4.0],
-              [innerFrac, cAlong[n] * innerFrac, cPerp[n] * innerFrac, 4.0],
-              meta4, extra4, pickList);
-          } else {
-            const pC = scaleVec(cn, centerR);
-            pushTri(pC, iA, iB, colCenter, ciA, ciB, cn,
-              [0.0, 0.0, 0.0, 1.0],
-              [outerFrac, cAlong[c] * outerFrac, cPerp[c] * outerFrac, 1.0],
-              [outerFrac, cAlong[n] * outerFrac, cPerp[n] * outerFrac, 1.0],
-              meta4, extra4, pickList);
-          }
+          const pC = scaleVec(cn, centerR);
+          pushTri(pC, iA, iB, colCenter, ciA, ciB, cn,
+            [0.0, 0.0, 0.0, 1.0],
+            [outerFrac, cAlong[c] * outerFrac, cPerp[c] * outerFrac, 1.0],
+            [outerFrac, cAlong[n] * outerFrac, cPerp[n] * outerFrac, 1.0],
+            meta4, extra4, pickList);
         }
       }
 
@@ -1231,6 +1434,7 @@ void main() {
     const matModel = new Float32Array(16);
     const matView = new Float32Array(16);
     const matProj = new Float32Array(16);
+    const viewModelRot3 = new Float32Array(9);
     const invRot3 = new Float32Array(9);
     const stateData = new Float32Array(256 * 3 * 4); // 256 x 3 RGBA32F
     const farWavesData = new Float32Array(12 * 4);
@@ -1266,6 +1470,68 @@ void main() {
     const fovRad = (32 * Math.PI) / 180;
     let lastPlanetRef = null;
     let lastParamsKey = '';
+    let glacierPreviews = new Map(); // glacierTile -> { edges, tiles }
+    let calderaPreviews = new Map(); // calderaTile -> { targets, reach }
+    const floodWarnMask = new Uint8Array(MESH.count);
+    const calderaWarnMask = new Uint8Array(MESH.count);
+
+    function buildFeaturePreviews(planet, params) {
+      glacierPreviews = new Map();
+      const glacs = planet.glacierTiles || [];
+      for (let g = 0; g < glacs.length; g++) {
+        const start = glacs[g];
+        const visited = new Uint8Array(planet.count);
+        const edges = [];
+        const tiles = [];
+        visited[start] = 1;
+        const q = [{ tile: start, depth: 0 }];
+        while (q.length > 0) {
+          const item = q.shift();
+          if (item.depth >= 4) continue;
+          const src = item.tile;
+          const srcE = planet.elev[src];
+          const nbrs = planet.adjCrust[src] || [];
+          for (let m = 0; m < nbrs.length; m++) {
+            const j = nbrs[m];
+            if (visited[j]) continue;
+            const dstE = planet.elev[j];
+            if (dstE > srcE) continue;
+            if (item.depth === 0 && dstE === srcE && srcE >= 2) continue;
+            visited[j] = 1;
+            edges.push({ from: src, to: j, depth: item.depth + 1 });
+            tiles.push(j);
+            q.push({ tile: j, depth: item.depth + 1 });
+          }
+        }
+        glacierPreviews.set(start, { edges, tiles });
+      }
+
+      // Super-Caldera eruption blast previews (strongest directional blast targets within caldera reach)
+      calderaPreviews = new Map();
+      const calds = planet.calderaTiles || [];
+      const eCfg = (root.TectonicSim && root.TectonicSim.ELEV_CFG)
+        ? root.TectonicSim.ELEV_CFG
+        : { plainReach: 1.36, hillReach: 1.18, mtnReach: 1.0 };
+      for (let c = 0; c < calds.length; c++) {
+        const cTile = calds[c];
+        const e = planet.elev[cTile];
+        const reachMult = params.elevationPhysics
+          ? (e === 1 ? eCfg.plainReach : e === 2 ? eCfg.hillReach : eCfg.mtnReach)
+          : 1.0;
+        const maxR = params.blastRadius * reachMult;
+        const raw = planet.waveTargets[cTile] || [];
+        const targets = [];
+        for (let k = 0; k < raw.length; k++) {
+          const tg = raw[k];
+          if (tg.units > maxR) continue;
+          const dirFactor = params.directionalFaults ? (0.32 + 1.18 * tg.faultAlign * tg.faultAlign) : 1.0;
+          const weight = dirFactor * (1.0 - 0.55 * (tg.units / maxR)) * (1.0 - 0.7 * tg.oceanCross);
+          if (weight > 0.38) targets.push({ tile: tg.j, units: tg.units, weight });
+        }
+        targets.sort((a, b) => b.weight - a.weight);
+        calderaPreviews.set(cTile, { targets: targets.slice(0, 14), reach: maxR });
+      }
+    }
 
     function destroyFBOs() {
       [fboMSAA, fboScene, fboBloomA, fboBloomB, fboBloomC, fboBloomD].forEach((f) => f && gl.deleteFramebuffer(f));
@@ -1348,6 +1614,9 @@ void main() {
           gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
           if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('bloom FBO incomplete');
+          gl.viewport(0, 0, bw, bh);
+          gl.clearColor(0, 0, 0, 1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
           return { tex, fbo };
         }
         const a = mkBloom(b1W, b1H); texBloomA = a.tex; fboBloomA = a.fbo;
@@ -1379,17 +1648,18 @@ void main() {
         names.forEach((n) => { u[n] = gl.getUniformLocation(p, n); });
         return u;
       };
-      programs.skyU = cache(programs.sky, ['uInvRot', 'uAspectTan', 'uTime', 'uSunDir']);
+      programs.skyU = cache(programs.sky, ['uInvRot', 'uAspectTan', 'uTime', 'uSunDir', 'uSkyDim']);
       programs.planetU = cache(programs.planet, [
-        'uModel', 'uView', 'uProj', 'uStateTex', 'uTime', 'uSunDir',
+        'uModel', 'uView', 'uProj', 'uViewModelRot', 'uStateTex', 'uTime', 'uSunDir',
         'uDirectionalFaults', 'uHeatmapActive', 'uShowBestGhost', 'uPostRunDone',
+        'uVisA', 'uVisB', 'uVisC',
       ]);
-      programs.atmoU = cache(programs.atmo, ['uView', 'uProj', 'uRadius', 'uSunDir', 'uFarWaves', 'uFarCount', 'uTime']);
+      programs.atmoU = cache(programs.atmo, ['uView', 'uProj', 'uRadius', 'uSunDir', 'uFarWaves', 'uFarCount', 'uTime', 'uAtmoStrength']);
       programs.ribbonU = cache(programs.ribbon, ['uModel', 'uView', 'uProj', 'uTime']);
       programs.partU = cache(programs.particle, ['uModel', 'uView', 'uProj']);
-      programs.brightU = cache(programs.bright, ['uTex', 'uThreshold']);
+      programs.brightU = cache(programs.bright, ['uTex', 'uThreshold', 'uGain']);
       programs.blurU = cache(programs.blur, ['uTex', 'uStep']);
-      programs.compU = cache(programs.composite, ['uScene', 'uBloomHalf', 'uBloomQuarter']);
+      programs.compU = cache(programs.composite, ['uScene', 'uBloomHalf', 'uBloomQuarter', 'uExposure', 'uBloomStrength']);
 
       emptyVAO = gl.createVertexArray();
 
@@ -1632,21 +1902,76 @@ void main() {
       const {
         planet, simState, solution, params, quat, shakeMag, animTime,
         hoverTile, selectedStrikes, history, bestToppledMask, showHeatmap,
-        isOptimalPreview, meteorQueue, sparks, eruptAge, quenchAge,
+        isOptimalPreview, meteorQueue, sparks, eruptAge, quenchAge, visual,
       } = scene;
+      const vis = visual || DEFAULT_VISUAL;
 
       // Rebuild sculpted planet mesh only when planet or visual feature flags change
       const pKey = `${planet.seed}|${planet.archetype}|${params.glacierQuench ? 1 : 0}|${params.superCalderas ? 1 : 0}`;
       if (planet !== lastPlanetRef || pKey !== lastParamsKey) {
         uploadPlanetMesh(planet, params);
+        buildFeaturePreviews(planet, params);
         lastPlanetRef = planet;
         lastParamsKey = pKey;
+      }
+
+      // Compute which Glaciers & Super-Calderas are reached by the current hover tile (hover-only previews!)
+      const useGlaciers = !!params.glacierQuench;
+      const useCalderas = !!params.superCalderas;
+      const threatenedGlaciers = [];
+      const triggeredCalderas = [];
+      floodWarnMask.fill(0);
+      calderaWarnMask.fill(0);
+      if (hoverTile >= 0 && !showHeatmap) {
+        const e = planet.elev[hoverTile];
+        const eCfg = (root.TectonicSim && root.TectonicSim.ELEV_CFG)
+          ? root.TectonicSim.ELEV_CFG
+          : { plainReach: 1.36, hillReach: 1.18, mtnReach: 1.0 };
+        const reachMult = params.elevationPhysics
+          ? (e === 1 ? eCfg.plainReach : e === 2 ? eCfg.hillReach : eCfg.mtnReach)
+          : 1.12;
+        const maxR = params.blastRadius * reachMult;
+        const targets = planet.waveTargets[hoverTile] || [];
+
+        if (useGlaciers) {
+          if (planet.isGlacier[hoverTile]) {
+            threatenedGlaciers.push(hoverTile);
+          } else {
+            for (let t = 0; t < targets.length; t++) {
+              const tg = targets[t];
+              if (tg.units <= maxR && planet.isGlacier[tg.j]) threatenedGlaciers.push(tg.j);
+            }
+          }
+          for (let g = 0; g < threatenedGlaciers.length; g++) {
+            const prev = glacierPreviews.get(threatenedGlaciers[g]);
+            if (prev) {
+              for (let k = 0; k < prev.tiles.length; k++) floodWarnMask[prev.tiles[k]] = 1;
+            }
+          }
+        }
+
+        if (useCalderas) {
+          if (planet.isCaldera[hoverTile]) {
+            triggeredCalderas.push(hoverTile);
+          } else {
+            for (let t = 0; t < targets.length; t++) {
+              const tg = targets[t];
+              if (tg.units <= maxR && planet.isCaldera[tg.j]) triggeredCalderas.push(tg.j);
+            }
+          }
+          for (let c = 0; c < triggeredCalderas.length; c++) {
+            const prev = calderaPreviews.get(triggeredCalderas[c]);
+            if (prev) {
+              for (let k = 0; k < prev.targets.length; k++) calderaWarnMask[prev.targets[k].tile] = 1;
+            }
+          }
+        }
       }
 
       // 1. Update live RGBA32F GPU state texture
       const refBest = Math.max(1e-6, (solution && solution.bestSingleScore) || 1);
       const hasScores = !!(solution && solution.scoresByTile);
-      const showGhost = !simState && !!bestToppledMask && !showHeatmap;
+      const showGhost = false; // Reset always returns the planet to pristine untouched visuals
 
       for (let i = 0; i < MESH.count; i++) {
         const active = planet.active[i] === 1;
@@ -1665,7 +1990,10 @@ void main() {
           ? Math.pow(clamp(solution.scoresByTile[i] / refBest, 0, 1), 1.15)
           : -1.0;
         const gh = (active && showGhost && bestToppledMask[i]) ? 1 : 0;
-        const hv = (active && i === hoverTile) ? 1 : 0;
+        const hv = (active && i === hoverTile) ? 1.0
+                 : (active && floodWarnMask[i]) ? 0.55
+                 : (active && calderaWarnMask[i]) ? 0.25
+                 : 0.0;
         const ea = (active && eruptAge) ? eruptAge[i] : 0;
 
         const r0 = i * 4;
@@ -1675,6 +2003,7 @@ void main() {
         const r2 = (512 + i) * 4;
         stateData[r2] = hm; stateData[r2 + 1] = gh; stateData[r2 + 2] = hv; stateData[r2 + 3] = ea;
       }
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, stateTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 3, gl.RGBA, gl.FLOAT, stateData);
 
@@ -1686,7 +2015,11 @@ void main() {
       makeViewTranslate(sx, sy, -camDist, matView);
       makePerspective(fovRad, aspect, 0.2, 24.0, matProj);
 
-      // Inverse rotation 3x3 for starfield skybox
+      // Forward & inverse 3x3 rotation matrices for bump-normal view transform & starfield skybox
+      viewModelRot3[0] = matModel[0]; viewModelRot3[1] = matModel[1]; viewModelRot3[2] = matModel[2];
+      viewModelRot3[3] = matModel[4]; viewModelRot3[4] = matModel[5]; viewModelRot3[5] = matModel[6];
+      viewModelRot3[6] = matModel[8]; viewModelRot3[7] = matModel[9]; viewModelRot3[8] = matModel[10];
+
       invRot3[0] = matModel[0]; invRot3[1] = matModel[4]; invRot3[2] = matModel[8];
       invRot3[3] = matModel[1]; invRot3[4] = matModel[5]; invRot3[5] = matModel[9];
       invRot3[6] = matModel[2]; invRot3[7] = matModel[6]; invRot3[8] = matModel[10];
@@ -1697,7 +2030,6 @@ void main() {
       // 3. Collect volumetric ribbons (shockwaves, diagnostic arcs, hover ring, pins, beacon, meteor tail)
       ribbonVertCount = 0;
       const showFault = !!params.directionalFaults;
-      const useGlaciers = !!params.glacierQuench;
 
       // Far-side eruption horizon waves
       let farCount = 0;
@@ -1729,7 +2061,7 @@ void main() {
         }
       }
 
-      // Post-run fracture propagation veins (amber-gold) & glacier meltwater flood paths (icy cyan)
+      // Post-run fracture propagation veins (amber-gold) & bold glacier meltwater flood rivers (icy cyan!)
       if (simState && !showHeatmap) {
         const acts = planet.activeIndices;
         for (let k = 0; k < acts.length; k++) {
@@ -1741,8 +2073,60 @@ void main() {
           }
           const fPar = simState.floodParent[i];
           if (simState.quenched[i] && fPar >= 0) {
-            addGeodesicArc(fPar, i, 1.078, 0.032, 0.0125,
-              [0.35, 1.85, 2.35, 0.90], [0.18, 1.08, 1.65, 0.72], animTime, 4.8);
+            addGeodesicArc(fPar, i, 1.082, 0.036, 0.0165,
+              [0.42, 2.15, 2.65, 0.96], [0.22, 1.38, 2.05, 0.85], animTime, 6.2);
+          }
+          // Expanding icy-cyan meltwater burst ring when a Glacier Lake ruptures!
+          if (simState.glacierRuptured[i] && simState.quenchFlash[i] > 0.04) {
+            const qf = simState.quenchFlash[i];
+            const rad = (1.0 - qf) * 3.2 * MESH.avgAngleRad;
+            addGeodesicRing(i, Math.max(0.05, rad), 1.092, 0.024 + qf * 0.018,
+              [0.35, 2.05, 2.55, qf * 0.95], null, false);
+          }
+        }
+      }
+
+      // Hover-ONLY Glacier Flood Warning (clean globe when idle — zero idle lines!)
+      if (useGlaciers && !showHeatmap && threatenedGlaciers.length > 0) {
+        for (let g = 0; g < threatenedGlaciers.length; g++) {
+          const gTile = threatenedGlaciers[g];
+          const alreadyRuptured = !!(simState && simState.glacierRuptured[gTile]);
+          const prev = glacierPreviews.get(gTile);
+          if (!prev || alreadyRuptured) continue;
+          addGeodesicRing(gTile, 0.088 + 0.014 * Math.sin(animTime * 7.0), 1.132, 0.014,
+            [0.55, 2.25, 2.65, 0.95], null, false);
+          for (let eIdx = 0; eIdx < prev.edges.length; eIdx++) {
+            const ed = prev.edges[eIdx];
+            const fade = 1.0 - (ed.depth - 1) * 0.16;
+            addGeodesicArc(ed.from, ed.to, 1.086, 0.034, 0.014 * fade,
+              [0.45, 2.05, 2.55, 0.90 * fade], [0.20, 1.25, 1.95, 0.72 * fade], animTime, 5.5);
+          }
+        }
+      }
+
+      // Hover-ONLY Super-Caldera Boosted Eruption Preview (mirrors the glacier preview in molten gold-orange!)
+      if (useCalderas && !showHeatmap && triggeredCalderas.length > 0) {
+        for (let c = 0; c < triggeredCalderas.length; c++) {
+          const cTile = triggeredCalderas[c];
+          const alreadyToppled = !!(simState && simState.toppled[cTile]);
+          const prev = calderaPreviews.get(cTile);
+          if (!prev || alreadyToppled) continue;
+          // Pulsing molten-gold halo around the Super-Caldera + directional eruption reach ring!
+          addGeodesicRing(cTile, 0.090 + 0.015 * Math.sin(animTime * 6.5), 1.112, 0.015,
+            [2.65, 1.65, 0.35, 0.95], null, false);
+          addGeodesicRing(
+            cTile, prev.reach * MESH.avgAngleRad, 1.092, 0.011,
+            [2.35, 1.15, 0.22, 0.62],
+            showFault ? [planet.faultX[cTile], planet.faultY[cTile], planet.faultZ[cTile]] : null,
+            true
+          );
+          // Radiating fiery gold-orange eruption preview arcs into its primary blast targets!
+          const maxArcs = Math.min(8, prev.targets.length);
+          for (let k = 0; k < maxArcs; k++) {
+            const tg = prev.targets[k];
+            const fade = clamp(tg.weight / 1.15, 0.4, 1.0);
+            addGeodesicArc(cTile, tg.tile, 1.082, 0.036, 0.013 * fade,
+              [2.65, 1.55, 0.32, 0.90 * fade], [1.95, 0.65, 0.14, 0.70 * fade], animTime, 5.2);
           }
         }
       }
@@ -1862,6 +2246,11 @@ void main() {
         );
       }
 
+      // Unbind post-FX textures before drawing into FBOs (prevents WebGL2 feedback loops!)
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+
       // --- PASS 1: Render Scene into MSAA/HDR FBO (or directly to screen if FBOs degraded) ---
       if (usePostFX) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, usingMSAA ? fboMSAA : fboScene);
@@ -1883,6 +2272,7 @@ void main() {
       gl.uniform2f(programs.skyU.uAspectTan, tanHalfY * aspect, tanHalfY);
       gl.uniform1f(programs.skyU.uTime, animTime);
       gl.uniform3f(programs.skyU.uSunDir, SUN_VIEW[0], SUN_VIEW[1], SUN_VIEW[2]);
+      gl.uniform1f(programs.skyU.uSkyDim, clamp(vis.exposure * (1.0 - vis.darkPalette * 0.32), 0.32, 1.15));
       gl.bindVertexArray(emptyVAO);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -1895,6 +2285,7 @@ void main() {
       gl.uniformMatrix4fv(programs.planetU.uModel, false, matModel);
       gl.uniformMatrix4fv(programs.planetU.uView, false, matView);
       gl.uniformMatrix4fv(programs.planetU.uProj, false, matProj);
+      gl.uniformMatrix3fv(programs.planetU.uViewModelRot, false, viewModelRot3);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, stateTex);
       gl.uniform1i(programs.planetU.uStateTex, 0);
@@ -1904,24 +2295,33 @@ void main() {
       gl.uniform1f(programs.planetU.uHeatmapActive, showHeatmap && hasScores ? 1.0 : 0.0);
       gl.uniform1f(programs.planetU.uShowBestGhost, showGhost ? 1.0 : 0.0);
       gl.uniform1f(programs.planetU.uPostRunDone, (simState && simState.done) ? 1.0 : 0.0);
+      gl.uniform4f(programs.planetU.uVisA, vis.ambient, vis.faultIntensity, vis.veinStyle, vis.darkPalette);
+      gl.uniform4f(programs.planetU.uVisB, vis.rockDetail ? 1.0 : 0.0, vis.hexBevels ? 1.0 : 0.0, vis.snowCaps ? 1.0 : 0.0, vis.coastGlow ? 1.0 : 0.0);
+      gl.uniform4f(programs.planetU.uVisC, vis.atmoOn ? 1.0 : 0.0, 0.0, 0.0, 0.0);
       gl.bindVertexArray(planetVAO);
       gl.drawArrays(gl.TRIANGLES, 0, planetVertCount);
 
       // 1c. Atmospheric Fresnel Halo + Far-Side Eruption Aurora
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
-      gl.depthMask(false);
-      gl.cullFace(gl.FRONT);
-      gl.useProgram(programs.atmo);
-      gl.uniformMatrix4fv(programs.atmoU.uView, false, matView);
-      gl.uniformMatrix4fv(programs.atmoU.uProj, false, matProj);
-      gl.uniform1f(programs.atmoU.uRadius, 1.24);
-      gl.uniform3f(programs.atmoU.uSunDir, SUN_VIEW[0], SUN_VIEW[1], SUN_VIEW[2]);
-      gl.uniform4fv(programs.atmoU.uFarWaves, farWavesData);
-      gl.uniform1i(programs.atmoU.uFarCount, farCount);
-      gl.uniform1f(programs.atmoU.uTime, animTime);
-      gl.bindVertexArray(atmoVAO);
-      gl.drawElements(gl.TRIANGLES, atmoIdxCount, gl.UNSIGNED_SHORT, 0);
+      if (vis.atmoOn || farCount > 0) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        gl.depthMask(false);
+        gl.cullFace(gl.FRONT);
+        gl.useProgram(programs.atmo);
+        gl.uniformMatrix4fv(programs.atmoU.uView, false, matView);
+        gl.uniformMatrix4fv(programs.atmoU.uProj, false, matProj);
+        gl.uniform1f(programs.atmoU.uRadius, 1.24);
+        gl.uniform3f(programs.atmoU.uSunDir, SUN_VIEW[0], SUN_VIEW[1], SUN_VIEW[2]);
+        gl.uniform4fv(programs.atmoU.uFarWaves, farWavesData);
+        gl.uniform1i(programs.atmoU.uFarCount, farCount);
+        gl.uniform1f(programs.atmoU.uTime, animTime);
+        gl.uniform1f(programs.atmoU.uAtmoStrength, vis.atmoOn ? (0.58 + 0.42 * (1.0 - vis.darkPalette)) : 0.0);
+        gl.bindVertexArray(atmoVAO);
+        gl.drawElements(gl.TRIANGLES, atmoIdxCount, gl.UNSIGNED_SHORT, 0);
+      } else {
+        gl.enable(gl.BLEND);
+        gl.depthMask(false);
+      }
 
       // 1d. Volumetric Ribbons (waves, fracture veins, flood streams, hover ring, beacon)
       gl.disable(gl.CULL_FACE);
@@ -1956,6 +2356,11 @@ void main() {
 
       // --- PASS 2-4: Resolve MSAA -> 2-Tier HDR Selective Bloom -> ACES Composite ---
       if (usePostFX) {
+        // Ensure texScene & bloom textures are unbound before blitting/writing FBOs
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
+
         if (usingMSAA) {
           gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fboMSAA);
           gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fboScene);
@@ -1965,48 +2370,63 @@ void main() {
         gl.disable(gl.DEPTH_TEST);
         gl.bindVertexArray(emptyVAO);
 
-        // Bright-extract -> BloomA (half-res)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA);
-        gl.viewport(0, 0, b1W, b1H);
-        gl.useProgram(programs.bright);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, texScene);
-        gl.uniform1i(programs.brightU.uTex, 0);
-        gl.uniform1f(programs.brightU.uThreshold, hasHDR ? 0.98 : 0.78);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        const bloomStr = vis.bloomOn ? vis.bloomAmt : 0.0;
+        if (bloomStr > 0.001) {
+          // Bright-extract -> BloomA (half-res)
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA);
+          gl.viewport(0, 0, b1W, b1H);
+          gl.useProgram(programs.bright);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, texScene);
+          gl.uniform1i(programs.brightU.uTex, 0);
+          gl.uniform1f(programs.brightU.uThreshold, hasHDR ? 0.78 : 0.56);
+          gl.uniform1f(programs.brightU.uGain, hasHDR ? 1.15 : 2.35);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-        // Half-res separable blur H & V (A -> B -> A)
-        gl.useProgram(programs.blur);
-        gl.uniform1i(programs.blurU.uTex, 0);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomB);
-        gl.bindTexture(gl.TEXTURE_2D, texBloomA);
-        gl.uniform2f(programs.blurU.uStep, 1.0 / b1W, 0.0);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA);
-        gl.bindTexture(gl.TEXTURE_2D, texBloomB);
-        gl.uniform2f(programs.blurU.uStep, 0.0, 1.0 / b1H);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+          // Half-res separable blur H & V (A -> B -> A)
+          gl.useProgram(programs.blur);
+          gl.uniform1i(programs.blurU.uTex, 0);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomB);
+          gl.bindTexture(gl.TEXTURE_2D, texBloomA);
+          gl.uniform2f(programs.blurU.uStep, 1.0 / b1W, 0.0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-        // Quarter-res separable blur H & V (A -> C(H) -> D(V) -> C(H) -> D(V))
-        gl.viewport(0, 0, b2W, b2H);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomC);
-        gl.bindTexture(gl.TEXTURE_2D, texBloomA);
-        gl.uniform2f(programs.blurU.uStep, 1.35 / b2W, 0.0);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomD);
-        gl.bindTexture(gl.TEXTURE_2D, texBloomC);
-        gl.uniform2f(programs.blurU.uStep, 0.0, 1.35 / b2H);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomC);
-        gl.bindTexture(gl.TEXTURE_2D, texBloomD);
-        gl.uniform2f(programs.blurU.uStep, 1.75 / b2W, 0.0);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomD);
-        gl.bindTexture(gl.TEXTURE_2D, texBloomC);
-        gl.uniform2f(programs.blurU.uStep, 0.0, 1.75 / b2H);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomA);
+          gl.bindTexture(gl.TEXTURE_2D, texBloomB);
+          gl.uniform2f(programs.blurU.uStep, 0.0, 1.0 / b1H);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          // Quarter-res separable blur H & V (A -> C(H) -> D(V) -> C(H) -> D(V))
+          gl.viewport(0, 0, b2W, b2H);
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomC);
+          gl.bindTexture(gl.TEXTURE_2D, texBloomA);
+          gl.uniform2f(programs.blurU.uStep, 1.35 / b2W, 0.0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomD);
+          gl.bindTexture(gl.TEXTURE_2D, texBloomC);
+          gl.uniform2f(programs.blurU.uStep, 0.0, 1.35 / b2H);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomC);
+          gl.bindTexture(gl.TEXTURE_2D, texBloomD);
+          gl.uniform2f(programs.blurU.uStep, 1.75 / b2W, 0.0);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+          gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, fboBloomD);
+          gl.bindTexture(gl.TEXTURE_2D, texBloomC);
+          gl.uniform2f(programs.blurU.uStep, 0.0, 1.75 / b2H);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
 
         // Final Composite + ACES Tone Map -> Screen
+        gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.useProgram(programs.composite);
@@ -2016,7 +2436,14 @@ void main() {
         gl.uniform1i(programs.compU.uBloomHalf, 1);
         gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texBloomD);
         gl.uniform1i(programs.compU.uBloomQuarter, 2);
+        gl.uniform1f(programs.compU.uExposure, vis.exposure);
+        gl.uniform1f(programs.compU.uBloomStrength, bloomStr);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+        // Cleanly unbind all sampler units after composite
+        gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
       }
 
       gl.bindVertexArray(null);
@@ -2049,9 +2476,9 @@ void main() {
       const rayOrig = qRotateInv(quat, origView[0], origView[1], origView[2]);
       const rayDir = qRotateInv(quat, dirView[0], dirView[1], dirView[2]);
 
-      // Bounding sphere quick-reject (r = 1.18 covers tallest peaks)
+      // Bounding sphere quick-reject (r = 1.24 covers tallest towering mountain spires!)
       const b = dot3(rayOrig[0], rayOrig[1], rayOrig[2], rayDir[0], rayDir[1], rayDir[2]);
-      const c = dot3(rayOrig[0], rayOrig[1], rayOrig[2], rayOrig[0], rayOrig[1], rayOrig[2]) - 1.18 * 1.18;
+      const c = dot3(rayOrig[0], rayOrig[1], rayOrig[2], rayOrig[0], rayOrig[1], rayOrig[2]) - 1.24 * 1.24;
       if (b * b - c < 0) return -1;
 
       const ox = rayOrig[0], oy = rayOrig[1], oz = rayOrig[2];
@@ -2100,7 +2527,7 @@ void main() {
     return {
       isHDR: hasHDR,
       usesPostFX: () => usePostFX,
-      label: hasHDR ? 'WebGL2 HDR' : 'WebGL2',
+      label: usePostFX ? (hasHDR ? 'WebGL2 HDR' : 'WebGL2 Bloom') : 'WebGL2 Direct',
       resize,
       render,
       pickTile,
@@ -2108,7 +2535,7 @@ void main() {
     };
   }
 
-  const api = { create };
+  const api = { create, VISUAL_PRESETS, DEFAULT_VISUAL };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   } else {

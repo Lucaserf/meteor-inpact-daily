@@ -29,21 +29,40 @@
     devious: 'Devious',
   };
 
-  const canvas = document.getElementById('globe');
+  const canvasWrap = document.getElementById('canvas-wrap');
+  const canvasGL = document.getElementById('globe-gl');
+  const canvas2D = document.getElementById('globe-2d');
   const glRenderer = (window.TectonicGLRenderer && window.TectonicGLRenderer.create)
-    ? window.TectonicGLRenderer.create(canvas, MESH)
+    ? window.TectonicGLRenderer.create(canvasGL, MESH)
     : null;
-  const ctx = glRenderer ? null : canvas.getContext('2d');
+  const ctx = canvas2D.getContext('2d');
+  let useWebGL = !!glRenderer;
+
   const elRendererBadge = document.getElementById('renderer-badge');
-  if (elRendererBadge) {
-    if (glRenderer) {
-      elRendererBadge.textContent = glRenderer.label;
-      elRendererBadge.classList.remove('fallback');
-    } else {
-      elRendererBadge.textContent = 'Canvas 2D';
-      elRendererBadge.classList.add('fallback');
+  const elRenderGL = document.getElementById('render-gl');
+  const elRender2D = document.getElementById('render-2d');
+
+  function syncRendererUI() {
+    canvasGL.classList.toggle('hidden', !useWebGL);
+    canvas2D.classList.toggle('hidden', useWebGL);
+    if (elRenderGL) {
+      elRenderGL.disabled = !glRenderer;
+      elRenderGL.classList.toggle('active', useWebGL);
+    }
+    if (elRender2D) {
+      elRender2D.classList.toggle('active', !useWebGL);
+    }
+    if (elRendererBadge) {
+      if (useWebGL && glRenderer) {
+        elRendererBadge.textContent = glRenderer.label;
+        elRendererBadge.classList.remove('fallback');
+      } else {
+        elRendererBadge.textContent = 'Canvas 2D';
+        elRendererBadge.classList.add('fallback');
+      }
     }
   }
+  syncRendererUI();
 
   // UI elements
   const elPlanetBadge = document.getElementById('planet-badge');
@@ -75,6 +94,27 @@
   const elTwistGlacier = document.getElementById('twist-glacier');
   const elTwistCaldera = document.getElementById('twist-caldera');
   const presetPillBtns = Array.from(document.querySelectorAll('#physics-presets .pill-btn'));
+
+  // Visual Lab UI elements (live WebGL2 tuning)
+  const visPresetBtns = Array.from(document.querySelectorAll('#visual-presets .pill-btn'));
+  const elVisVeinStyle = document.getElementById('vis-vein-style');
+  const elVisBloomOn = document.getElementById('vis-bloom-on');
+  const elVisRock = document.getElementById('vis-rock');
+  const elVisBevels = document.getElementById('vis-bevels');
+  const elVisAtmo = document.getElementById('vis-atmo');
+  const elVisSnow = document.getElementById('vis-snow');
+  const elVisCoast = document.getElementById('vis-coast');
+  const elVisExp = document.getElementById('vis-exp');
+  const elVisAmb = document.getElementById('vis-amb');
+  const elVisBloom = document.getElementById('vis-bloom');
+  const elVisFault = document.getElementById('vis-fault');
+  const elVisDark = document.getElementById('vis-dark');
+  const elValVisExp = document.getElementById('val-vis-exp');
+  const elValVisAmb = document.getElementById('val-vis-amb');
+  const elValVisBloom = document.getElementById('val-vis-bloom');
+  const elValVisFault = document.getElementById('val-vis-fault');
+  const elValVisDark = document.getElementById('val-vis-dark');
+  const elBtnCopyVisual = document.getElementById('btn-copy-visual');
 
   const elArchetype = document.getElementById('param-archetype');
   const elRadius = document.getElementById('param-radius');
@@ -224,6 +264,13 @@
   let customSandbox = false;
   let currentSeed = activeCurated ? activeCurated.seed : getTodaySeed();
   let params = Object.assign({}, Sim.DEFAULT_PARAMS, Manifest ? Manifest.LOCKED_PHYSICS : {});
+  let visual = Object.assign(
+    {},
+    (window.TectonicGLRenderer && window.TectonicGLRenderer.DEFAULT_VISUAL) || {
+      exposure: 0.78, ambient: 0.065, bloomAmt: 0.36, faultIntensity: 0.75, darkPalette: 0.85,
+      veinStyle: 0, bloomOn: true, rockDetail: false, hexBevels: true, atmoOn: true, snowCaps: true, coastGlow: true,
+    }
+  );
 
   let planet = null;
   let solution = null;
@@ -251,6 +298,7 @@
 
   let meteorQueue = [];
   let meteorWaiting = false;
+  let simTickAcc = 0;
   let sparks = [];
   const eruptAge = new Float32Array(MESH.count);
   const quenchAge = new Float32Array(MESH.count);
@@ -495,7 +543,7 @@
     const locked = dailyLocked();
     const canReveal = mode === 'sandbox' || locked;
     elBtnRun.disabled = running || meteorWaiting || locked || selectedStrikes.length !== params.strikes;
-    elBtnClear.disabled = running || meteorWaiting || (selectedStrikes.length === 0 && !simState);
+    elBtnClear.disabled = running || meteorWaiting || (selectedStrikes.length === 0 && !simState && !showHeatmap && !(mode === 'sandbox' && history.length > 0));
     elBtnHeatmap.disabled = !canReveal;
     elBtnHeatmap.textContent = showHeatmap ? 'Hide Heatmap' : 'Heatmap';
     elBtnOptimal.disabled = running || meteorWaiting || !canReveal;
@@ -577,7 +625,7 @@
     const vy = nz * ux - nx * uz;
     const vz = nx * uy - ny * ux;
 
-    const maxSparks = glRenderer ? glRenderer.getMaxParticles() : 280;
+    const maxSparks = (useWebGL && glRenderer) ? glRenderer.getMaxParticles() : 280;
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
       const spread = (0.14 + Math.random() * 0.44) * power;
@@ -640,12 +688,13 @@
     }
 
     simState = null;
+    simTickAcc = 0;
     eruptAge.fill(0);
     quenchAge.fill(0);
     meteorQueue = strikes.map((tile, idx) => ({
       tile,
       t: -idx * 0.08,
-      dur: speed === 2 ? 0.16 : 0.28,
+      dur: speed === 2 ? 0.16 : speed <= 0.25 ? 0.55 : speed <= 0.5 ? 0.40 : 0.28,
     }));
     meteorWaiting = true;
     running = false;
@@ -654,16 +703,15 @@
   }
 
   function resizeCanvas() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvasWrap.getBoundingClientRect();
     cssW = Math.max(1, rect.width);
     cssH = Math.max(1, rect.height);
     if (glRenderer) {
       glRenderer.resize(cssW, cssH);
-      return;
     }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(cssW * dpr);
-    canvas.height = Math.round(cssH * dpr);
+    canvas2D.width = Math.round(cssW * dpr);
+    canvas2D.height = Math.round(cssH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     globeCx = cssW * 0.5;
     globeCy = cssH * 0.51;
@@ -673,7 +721,7 @@
   window.addEventListener('resize', resizeCanvas);
 
   function pickTile(px, py) {
-    if (glRenderer) return glRenderer.pickTile(px, py, quat, planet);
+    if (useWebGL && glRenderer) return glRenderer.pickTile(px, py, quat, planet);
     for (let i = lastHitPolys.length - 1; i >= 0; i--) {
       const hp = lastHitPolys[i];
       if (!planet.active[hp.idx]) continue;
@@ -682,8 +730,8 @@
     return -1;
   }
 
-  canvas.addEventListener('pointerdown', (ev) => {
-    canvas.setPointerCapture(ev.pointerId);
+  canvasWrap.addEventListener('pointerdown', (ev) => {
+    canvasWrap.setPointerCapture(ev.pointerId);
     dragging = true;
     targetQuat = null;
     autoRotateIdle = false;
@@ -692,11 +740,11 @@
     dragDist = 0;
     velYaw = 0;
     velPitch = 0;
-    canvas.classList.add('dragging');
+    canvasWrap.classList.add('dragging');
   });
 
-  canvas.addEventListener('pointermove', (ev) => {
-    const rect = canvas.getBoundingClientRect();
+  canvasWrap.addEventListener('pointermove', (ev) => {
+    const rect = canvasWrap.getBoundingClientRect();
     const px = ev.clientX - rect.left;
     const py = ev.clientY - rect.top;
 
@@ -719,21 +767,21 @@
 
     if (!running && !meteorWaiting && !dailyLocked()) {
       hoverTile = pickTile(px, py);
-      canvas.classList.toggle('hover-crust', hoverTile >= 0);
+      canvasWrap.classList.toggle('hover-crust', hoverTile >= 0);
     } else {
       hoverTile = -1;
-      canvas.classList.remove('hover-crust');
+      canvasWrap.classList.remove('hover-crust');
     }
   });
 
   function handlePointerEnd(ev) {
     if (!dragging) return;
     dragging = false;
-    canvas.classList.remove('dragging');
-    try { canvas.releasePointerCapture(ev.pointerId); } catch (_) {}
+    canvasWrap.classList.remove('dragging');
+    try { canvasWrap.releasePointerCapture(ev.pointerId); } catch (_) {}
 
     if (dragDist < 6 && !running && !meteorWaiting && !dailyLocked()) {
-      const rect = canvas.getBoundingClientRect();
+      const rect = canvasWrap.getBoundingClientRect();
       const tile = pickTile(ev.clientX - rect.left, ev.clientY - rect.top);
       if (tile >= 0) {
         const existing = selectedStrikes.indexOf(tile);
@@ -756,9 +804,9 @@
     }
   }
 
-  canvas.addEventListener('pointerup', handlePointerEnd);
-  canvas.addEventListener('pointercancel', handlePointerEnd);
-  canvas.addEventListener('pointerleave', () => {
+  canvasWrap.addEventListener('pointerup', handlePointerEnd);
+  canvasWrap.addEventListener('pointercancel', handlePointerEnd);
+  canvasWrap.addEventListener('pointerleave', () => {
     if (!dragging) hoverTile = -1;
   });
 
@@ -789,9 +837,128 @@
     btn.onclick = () => {
       document.querySelectorAll('.speed-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      speed = parseInt(btn.dataset.speed, 10);
+      speed = parseFloat(btn.dataset.speed);
     };
   });
+
+  function setRendererMode(wantGL) {
+    useWebGL = !!(wantGL && glRenderer);
+    syncRendererUI();
+    resizeCanvas();
+  }
+
+  if (elRenderGL) elRenderGL.onclick = () => setRendererMode(true);
+  if (elRender2D) elRender2D.onclick = () => setRendererMode(false);
+  if (elRendererBadge) elRendererBadge.onclick = () => setRendererMode(!useWebGL);
+
+  // Visual Lab live listeners (zero reload, updates next 16ms frame!)
+  function syncVisualUI() {
+    if (!elVisExp) return;
+    elVisVeinStyle.value = String(visual.veinStyle);
+    elVisBloomOn.checked = !!visual.bloomOn;
+    elVisRock.checked = !!visual.rockDetail;
+    elVisBevels.checked = !!visual.hexBevels;
+    elVisAtmo.checked = !!visual.atmoOn;
+    elVisSnow.checked = !!visual.snowCaps;
+    elVisCoast.checked = !!visual.coastGlow;
+    elVisExp.value = String(visual.exposure);
+    elVisAmb.value = String(visual.ambient);
+    elVisBloom.value = String(visual.bloomAmt);
+    elVisFault.value = String(visual.faultIntensity);
+    elVisDark.value = String(visual.darkPalette);
+    elValVisExp.textContent = visual.exposure.toFixed(2);
+    elValVisAmb.textContent = visual.ambient.toFixed(3);
+    elValVisBloom.textContent = visual.bloomAmt.toFixed(2);
+    elValVisFault.textContent = visual.faultIntensity.toFixed(2);
+    elValVisDark.textContent = visual.darkPalette.toFixed(2);
+  }
+
+  function readVisualFromUI() {
+    if (!elVisExp) return;
+    visual = {
+      veinStyle: parseInt(elVisVeinStyle.value, 10),
+      bloomOn: !!elVisBloomOn.checked,
+      rockDetail: !!elVisRock.checked,
+      hexBevels: !!elVisBevels.checked,
+      atmoOn: !!elVisAtmo.checked,
+      snowCaps: !!elVisSnow.checked,
+      coastGlow: !!elVisCoast.checked,
+      exposure: parseFloat(elVisExp.value),
+      ambient: parseFloat(elVisAmb.value),
+      bloomAmt: parseFloat(elVisBloom.value),
+      faultIntensity: parseFloat(elVisFault.value),
+      darkPalette: parseFloat(elVisDark.value),
+    };
+    elValVisExp.textContent = visual.exposure.toFixed(2);
+    elValVisAmb.textContent = visual.ambient.toFixed(3);
+    elValVisBloom.textContent = visual.bloomAmt.toFixed(2);
+    elValVisFault.textContent = visual.faultIntensity.toFixed(2);
+    elValVisDark.textContent = visual.darkPalette.toFixed(2);
+    if (!useWebGL && glRenderer) setRendererMode(true);
+  }
+
+  function setVisPresetActive(key) {
+    visPresetBtns.forEach((b) => b.classList.toggle('active', b.dataset.vpreset === key));
+  }
+
+  visPresetBtns.forEach((btn) => {
+    btn.onclick = () => {
+      const vp = window.TectonicGLRenderer && window.TectonicGLRenderer.VISUAL_PRESETS[btn.dataset.vpreset];
+      if (!vp) return;
+      visual = Object.assign({}, vp);
+      syncVisualUI();
+      setVisPresetActive(btn.dataset.vpreset);
+      if (!useWebGL && glRenderer) setRendererMode(true);
+    };
+  });
+
+  [elVisVeinStyle, elVisBloomOn, elVisRock, elVisBevels, elVisAtmo, elVisSnow, elVisCoast,
+   elVisExp, elVisAmb, elVisBloom, elVisFault, elVisDark].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('input', () => {
+      setVisPresetActive(null);
+      readVisualFromUI();
+    });
+    el.addEventListener('change', () => {
+      setVisPresetActive(null);
+      readVisualFromUI();
+    });
+  });
+  syncVisualUI();
+
+  if (elBtnCopyVisual) {
+    elBtnCopyVisual.onclick = () => {
+      const veinNames = ['Ember Cracks (Jagged)', 'Shear Chevrons (Tactical)', 'Magma Fissure Web', 'Soft Directional Glow', 'Twin Edge Arcs (2 Sides)'];
+      const payload = JSON.stringify(
+        Object.assign({}, visual, { veinStyleName: veinNames[visual.veinStyle] || String(visual.veinStyle) }),
+        null,
+        2
+      );
+      const done = () => {
+        elBtnCopyVisual.textContent = 'Copied!';
+        setTimeout(() => { elBtnCopyVisual.textContent = 'Copy Settings'; }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(payload).then(done).catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = payload;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          done();
+        });
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = payload;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      }
+    };
+  }
 
   elBtnToday.onclick = () => {
     mode = 'daily';
@@ -830,8 +997,16 @@
     meteorQueue = [];
     sparks = [];
     simState = null;
+    eruptAge.fill(0);
+    quenchAge.fill(0);
     isOptimalPreview = false;
     selectedStrikes = [];
+    showHeatmap = false;
+    if (mode === 'sandbox') {
+      history = [];
+      bestToppledMask = null;
+      updateHistoryUI();
+    }
     elProgFill.style.width = '0%';
     updateButtons();
   };
@@ -1015,11 +1190,12 @@
         shakeMag = Math.min(10, 6.5);
         for (const s of struck) {
           const isGlac = params.glacierQuench && planet.isGlacier[s];
+          const isGL = useWebGL && !!glRenderer;
           if (isGlac) {
-            spawnParticles(s, glRenderer ? 42 : 26, 1.35, [145, 238, 255], { hdr: 2.2, size3d: 0.045, gravity: 0.9 });
+            spawnParticles(s, isGL ? 42 : 26, 1.35, [145, 238, 255], { hdr: 2.2, size3d: 0.045, gravity: 0.9 });
           } else {
-            spawnParticles(s, glRenderer ? 48 : 26, 1.45, null, { hdr: 2.8, size3d: 0.036, liftMult: 1.25 });
-            if (glRenderer) {
+            spawnParticles(s, isGL ? 48 : 26, 1.45, null, { hdr: 2.8, size3d: 0.036, liftMult: 1.25 });
+            if (isGL) {
               spawnParticles(s, 14, 0.95, [255, 240, 170], { hdr: 3.2, size3d: 0.065, maxLife: 0.25, lifeVar: 0.25, gravity: 0.4 });
             }
           }
@@ -1029,7 +1205,10 @@
     }
 
     if (running && simState) {
-      const steps = speed === 2 ? 2 : 1;
+      simTickAcc += dt * 60 * Math.max(0.1, speed);
+      const steps = Math.min(4, Math.floor(simTickAcc));
+      simTickAcc -= steps;
+      const isGL = useWebGL && !!glRenderer;
       for (let s = 0; s < steps && running; s++) {
         const prevTick = simState.tick;
         const more = Sim.stepSim(simState);
@@ -1041,13 +1220,13 @@
             eruptedNow++;
             const isCal = params.superCalderas && planet.isCaldera[i];
             if (isCal) {
-              spawnParticles(i, glRenderer ? 46 : 26, 1.55, [255, 224, 108], { hdr: 3.1, size3d: 0.044, liftMult: 1.45, maxLife: 0.65, lifeVar: 0.55 });
+              spawnParticles(i, isGL ? 46 : 26, 1.55, [255, 224, 108], { hdr: 3.1, size3d: 0.044, liftMult: 1.45, maxLife: 0.65, lifeVar: 0.55 });
             } else {
-              spawnParticles(i, (glRenderer ? 10 : 6) * planet.elev[i], 0.78 + planet.elev[i] * 0.22, null, { hdr: 2.3, size3d: 0.030 });
+              spawnParticles(i, (isGL ? 10 : 6) * planet.elev[i], 0.78 + planet.elev[i] * 0.22, null, { hdr: 2.3, size3d: 0.030 });
             }
           } else if (simState.quenchFlash[i] > 0.95) {
             // Rising cool white-cyan steam puffs where meltwater quenches hot rock!
-            spawnParticles(i, glRenderer ? 12 : 7, 0.58, [185, 240, 255], { hdr: 1.45, size3d: 0.062, gravity: -0.28, liftMult: 0.65, alphaMult: 0.55, maxLife: 0.75, lifeVar: 0.45 });
+            spawnParticles(i, isGL ? 12 : 7, 0.58, [185, 240, 255], { hdr: 1.45, size3d: 0.062, gravity: -0.28, liftMult: 0.65, alphaMult: 0.55, maxLife: 0.75, lifeVar: 0.45 });
           }
         }
         if (eruptedNow > 0) {
@@ -1093,8 +1272,8 @@
       sp.z += sp.vz * dt;
     }
 
-    // --- Render Frame (WebGL2 HDR GPU primary, Canvas 2D fallback) ---
-    if (glRenderer) {
+    // --- Render Frame (WebGL2 HDR GPU primary, Canvas 2D toggleable/fallback) ---
+    if (useWebGL && glRenderer) {
       glRenderer.render({
         planet,
         simState,
@@ -1113,6 +1292,7 @@
         sparks,
         eruptAge,
         quenchAge,
+        visual,
       });
       requestAnimationFrame(renderFrame);
       return;
@@ -1199,7 +1379,7 @@
     const showFaultGrain = !!params.directionalFaults;
     const useGlaciers = !!params.glacierQuench;
     const useCalderas = !!params.superCalderas;
-    const showBestGhost = !simState && bestToppledMask && !showHeatmap;
+    const showBestGhost = false; // keep clean planet after Reset (no blinding gold overlay)
     lastHitPolys = [];
 
     for (let v = 0; v < visible.length; v++) {
