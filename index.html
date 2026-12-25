@@ -38,6 +38,11 @@
       <footer class="stage-foot">
         <span id="hint-text">Drag to orbit &middot; Scroll to zoom &middot; Tap any crust plate to aim.</span>
         <span class="foot-right">
+          <button id="btn-mute" class="mute-btn" title="Toggle procedural sound (M)" aria-label="Toggle sound">
+            <svg class="ico-sound-on" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8.5 2.5L4.7 5.7H2v4.6h2.7l3.8 3.2V2.5zm2.4 2.1l-.9.9c.7.7 1.1 1.6 1.1 2.5s-.4 1.8-1.1 2.5l.9.9c1-1 1.5-2.1 1.5-3.4s-.5-2.4-1.5-3.4zm1.9-1.9l-.9.9c1.2 1.2 1.8 2.7 1.8 4.4s-.6 3.2-1.8 4.4l.9.9C14.3 11.9 15 10.1 15 8s-.7-3.9-2.2-5.3z"/></svg>
+            <svg class="ico-sound-off" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8.5 2.5L4.7 5.7H2v4.6h2.7l3.8 3.2V2.5zm5.8 3.1l-.9-.9-1.7 1.7-1.7-1.7-.9.9 1.7 1.7-1.7 1.7.9.9 1.7-1.7 1.7 1.7.9-.9-1.7-1.7 1.7-1.7z"/></svg>
+            <span id="mute-label">Sound</span>
+          </button>
           <button id="renderer-badge" class="renderer-badge" title="Click to toggle WebGL2 / Canvas 2D">WebGL2</button>
           <span id="progress-wrap" class="progress-wrap">
             <span class="progress-label">Seismic Wave</span>
@@ -108,62 +113,119 @@
         <div id="history-list" class="history-list"></div>
       </section>
 
-      <section class="card" id="visual-lab">
+      <section class="card" id="sound-lab">
         <div class="row-between">
-          <span class="section-label">Visual Lab (WebGL2)</span>
-          <button id="btn-copy-visual" class="btn sm accent" title="Copy current Visual Lab settings to clipboard">Copy Settings</button>
+          <span class="section-label">Sound Lab (Web Audio)</span>
+          <button id="btn-copy-audio" class="btn sm accent" title="Copy current Sound Lab settings to clipboard">Copy Sound</button>
         </div>
 
-        <div class="preset-grid" id="visual-presets">
-          <button class="pill-btn active" data-vpreset="obsidian">Obsidian Night</button>
-          <button class="pill-btn" data-vpreset="eclipse">Deep Eclipse</button>
-          <button class="pill-btn" data-vpreset="twilight">Twilight Diorama</button>
-          <button class="pill-btn" data-vpreset="basalt">Tactile Basalt</button>
+        <div class="preset-grid" id="audio-presets">
+          <button class="pill-btn active" data-apreset="obsidian">Obsidian Orchestra</button>
+          <button class="pill-btn" data-apreset="realistic">Raw Seismic Earth</button>
+          <button class="pill-btn" data-apreset="zen">Zen Stone &amp; Glass</button>
+          <button class="pill-btn" data-apreset="cinema">Sci-Fi Deep Bass</button>
+          <button class="pill-btn" data-apreset="tactile">Crisp Arcade Pop</button>
+          <button class="pill-btn" data-apreset="volcanic">Molten Cavern</button>
         </div>
 
-        <label class="field">
-          <span>Fault Style</span>
-          <select id="vis-vein-style">
-            <option value="0">Ember Cracks (Jagged)</option>
-            <option value="1">Shear Chevrons (Tactical)</option>
-            <option value="2">Magma Fissure Web</option>
-            <option value="3">Soft Directional Glow</option>
-            <option value="4" selected>Twin Edge Arcs (2 Sides)</option>
-          </select>
-        </label>
+        <div class="audition-grid">
+          <button class="btn sm aud-btn aud-impact" data-aud="impact" title="Preview Meteor Entry & Impact">Impact</button>
+          <button class="btn sm aud-btn" data-aud="chain" title="Preview Terrain Fracture Chain">Chain</button>
+          <button class="btn sm aud-btn aud-caldera" data-aud="caldera" title="Preview Super-Caldera Awakening">Caldera</button>
+          <button class="btn sm aud-btn aud-glacier" data-aud="glacier" title="Preview Glacier Shatter & Steam">Glacier</button>
+        </div>
 
         <div class="vis-toggle-grid">
-          <label class="vis-chip"><input id="vis-bloom-on" type="checkbox" checked /><span>HDR Bloom</span></label>
-          <label class="vis-chip"><input id="vis-rock" type="checkbox" /><span>3D Rock Grain</span></label>
-          <label class="vis-chip"><input id="vis-bevels" type="checkbox" checked /><span>Hex Bevels</span></label>
-          <label class="vis-chip"><input id="vis-atmo" type="checkbox" checked /><span>Atmo Halo</span></label>
-          <label class="vis-chip"><input id="vis-snow" type="checkbox" checked /><span>Snow Caps</span></label>
-          <label class="vis-chip"><input id="vis-coast" type="checkbox" checked /><span>Coastal Glow</span></label>
+          <label class="vis-chip"><input id="aud-aim-clicks" type="checkbox" checked /><span>Aim Clicks</span></label>
+          <label class="vis-chip"><input id="aud-finish-chord" type="checkbox" checked /><span>Finish Chord</span></label>
         </div>
 
         <div class="vis-sliders">
           <label class="field">
-            <span>Brightness <strong id="val-vis-exp">0.78</strong></span>
-            <input id="vis-exp" type="range" min="0.45" max="1.25" step="0.02" value="0.78" />
+            <span>Volume <strong id="val-aud-vol">0.78</strong></span>
+            <input id="aud-vol" type="range" min="0.00" max="1.00" step="0.02" value="0.78" />
           </label>
           <label class="field">
-            <span>Shadow Light <strong id="val-vis-amb">0.065</strong></span>
-            <input id="vis-amb" type="range" min="0.02" max="0.24" step="0.005" value="0.065" />
+            <span>Musicality <strong id="val-aud-mel">0.65</strong></span>
+            <input id="aud-mel" type="range" min="0.00" max="1.00" step="0.05" value="0.65" />
           </label>
           <label class="field">
-            <span>Bloom Glow <strong id="val-vis-bloom">0.70</strong></span>
-            <input id="vis-bloom" type="range" min="0.00" max="1.00" step="0.02" value="0.70" />
+            <span>Bass Weight <strong id="val-aud-bass">1.00</strong></span>
+            <input id="aud-bass" type="range" min="0.20" max="1.60" step="0.05" value="1.00" />
           </label>
           <label class="field">
-            <span>Fault Glow <strong id="val-vis-fault">0.85</strong></span>
-            <input id="vis-fault" type="range" min="0.00" max="1.50" step="0.05" value="0.85" />
+            <span>Reverb Space <strong id="val-aud-rev">0.22</strong></span>
+            <input id="aud-rev" type="range" min="0.00" max="0.60" step="0.02" value="0.22" />
           </label>
           <label class="field">
-            <span>Obsidian Tone <strong id="val-vis-dark">0.85</strong></span>
-            <input id="vis-dark" type="range" min="0.00" max="1.00" step="0.05" value="0.85" />
+            <span>Brightness <strong id="val-aud-bri">1.00</strong></span>
+            <input id="aud-bri" type="range" min="0.40" max="1.60" step="0.05" value="1.00" />
           </label>
         </div>
       </section>
+
+      <details class="card dev-lab" id="visual-lab">
+        <summary class="dev-summary">
+          <span class="section-label">Visual Lab (WebGL2)</span>
+          <span class="dev-tag">Obsidian Night</span>
+        </summary>
+        <div class="dev-body">
+          <div class="row-between">
+            <span class="dev-note">Live GPU shader tuning.</span>
+            <button id="btn-copy-visual" class="btn sm accent" title="Copy current Visual Lab settings to clipboard">Copy Settings</button>
+          </div>
+
+          <div class="preset-grid" id="visual-presets">
+            <button class="pill-btn active" data-vpreset="obsidian">Obsidian Night</button>
+            <button class="pill-btn" data-vpreset="eclipse">Deep Eclipse</button>
+            <button class="pill-btn" data-vpreset="twilight">Twilight Diorama</button>
+            <button class="pill-btn" data-vpreset="basalt">Tactile Basalt</button>
+          </div>
+
+          <label class="field">
+            <span>Fault Style</span>
+            <select id="vis-vein-style">
+              <option value="0">Ember Cracks (Jagged)</option>
+              <option value="1">Shear Chevrons (Tactical)</option>
+              <option value="2">Magma Fissure Web</option>
+              <option value="3">Soft Directional Glow</option>
+              <option value="4" selected>Twin Edge Arcs (2 Sides)</option>
+            </select>
+          </label>
+
+          <div class="vis-toggle-grid">
+            <label class="vis-chip"><input id="vis-bloom-on" type="checkbox" checked /><span>HDR Bloom</span></label>
+            <label class="vis-chip"><input id="vis-rock" type="checkbox" /><span>3D Rock Grain</span></label>
+            <label class="vis-chip"><input id="vis-bevels" type="checkbox" checked /><span>Hex Bevels</span></label>
+            <label class="vis-chip"><input id="vis-atmo" type="checkbox" checked /><span>Atmo Halo</span></label>
+            <label class="vis-chip"><input id="vis-snow" type="checkbox" checked /><span>Snow Caps</span></label>
+            <label class="vis-chip"><input id="vis-coast" type="checkbox" checked /><span>Coastal Glow</span></label>
+          </div>
+
+          <div class="vis-sliders">
+            <label class="field">
+              <span>Brightness <strong id="val-vis-exp">0.78</strong></span>
+              <input id="vis-exp" type="range" min="0.45" max="1.25" step="0.02" value="0.78" />
+            </label>
+            <label class="field">
+              <span>Shadow Light <strong id="val-vis-amb">0.065</strong></span>
+              <input id="vis-amb" type="range" min="0.02" max="0.24" step="0.005" value="0.065" />
+            </label>
+            <label class="field">
+              <span>Bloom Glow <strong id="val-vis-bloom">0.70</strong></span>
+              <input id="vis-bloom" type="range" min="0.00" max="1.00" step="0.02" value="0.70" />
+            </label>
+            <label class="field">
+              <span>Fault Glow <strong id="val-vis-fault">0.85</strong></span>
+              <input id="vis-fault" type="range" min="0.00" max="1.50" step="0.05" value="0.85" />
+            </label>
+            <label class="field">
+              <span>Obsidian Tone <strong id="val-vis-dark">0.85</strong></span>
+              <input id="vis-dark" type="range" min="0.00" max="1.00" step="0.05" value="0.85" />
+            </label>
+          </div>
+        </div>
+      </details>
 
       <section class="card daily-info-card">
         <div class="row-between">
@@ -284,6 +346,7 @@
   <script src="sim.js"></script>
   <script src="daily_manifest.js"></script>
   <script src="renderer_gl.js"></script>
+  <script src="audio.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

@@ -2137,10 +2137,11 @@ void main() {
       gl.bindTexture(gl.TEXTURE_2D, stateTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 3, gl.RGBA, gl.FLOAT, stateData);
 
-      // 2. Setup Camera & Matrices
+      // 2. Setup Camera & Matrices (smooth multi-harmonic damped micro-shake, zero harsh jitter!)
       const aspect = cssW / cssH;
-      const sx = shakeMag > 0 ? (Math.random() - 0.5) * shakeMag * 0.0085 : 0;
-      const sy = shakeMag > 0 ? (Math.random() - 0.5) * shakeMag * 0.0085 : 0;
+      const shakeAmp = shakeMag > 0 ? Math.min(1.0, shakeMag / 10.0) * shakeMag * 0.0046 : 0;
+      const sx = shakeAmp * (Math.sin(animTime * 47.0) * 0.65 + Math.cos(animTime * 79.3) * 0.35);
+      const sy = shakeAmp * (Math.cos(animTime * 53.7) * 0.65 + Math.sin(animTime * 89.1) * 0.35);
       qToMat4(quat, matModel);
       makeViewTranslate(sx, sy, -camDist, matView);
       makePerspective(fovRad, aspect, 0.2, 24.0, matProj);

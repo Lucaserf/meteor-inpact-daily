@@ -35,12 +35,26 @@
   const glRenderer = (window.TectonicGLRenderer && window.TectonicGLRenderer.create)
     ? window.TectonicGLRenderer.create(canvasGL, MESH)
     : null;
+  const audio = (window.TectonicAudio && window.TectonicAudio.create)
+    ? window.TectonicAudio.create()
+    : null;
   const ctx = canvas2D.getContext('2d');
   let useWebGL = !!glRenderer;
 
+  const elBtnMute = document.getElementById('btn-mute');
+  const elMuteLabel = document.getElementById('mute-label');
   const elRendererBadge = document.getElementById('renderer-badge');
   const elRenderGL = document.getElementById('render-gl');
   const elRender2D = document.getElementById('render-2d');
+
+  function syncMuteUI() {
+    if (!elBtnMute) return;
+    const isMuted = !audio || audio.isMuted();
+    elBtnMute.classList.toggle('muted', isMuted);
+    if (elMuteLabel) elMuteLabel.textContent = isMuted ? 'Muted' : 'Sound';
+    elBtnMute.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+  }
+  syncMuteUI();
 
   function syncRendererUI() {
     canvasGL.classList.toggle('hidden', !useWebGL);
@@ -96,6 +110,23 @@
   const elTwistGlacier = document.getElementById('twist-glacier');
   const elTwistCaldera = document.getElementById('twist-caldera');
   const presetPillBtns = Array.from(document.querySelectorAll('#physics-presets .pill-btn'));
+
+  // Sound Lab UI elements (live Web Audio audition & tuning)
+  const audPresetBtns = Array.from(document.querySelectorAll('#audio-presets .pill-btn'));
+  const audTestBtns = Array.from(document.querySelectorAll('.aud-btn'));
+  const elAudAimClicks = document.getElementById('aud-aim-clicks');
+  const elAudFinishChord = document.getElementById('aud-finish-chord');
+  const elAudVol = document.getElementById('aud-vol');
+  const elAudMel = document.getElementById('aud-mel');
+  const elAudBass = document.getElementById('aud-bass');
+  const elAudRev = document.getElementById('aud-rev');
+  const elAudBri = document.getElementById('aud-bri');
+  const elValAudVol = document.getElementById('val-aud-vol');
+  const elValAudMel = document.getElementById('val-aud-mel');
+  const elValAudBass = document.getElementById('val-aud-bass');
+  const elValAudRev = document.getElementById('val-aud-rev');
+  const elValAudBri = document.getElementById('val-aud-bri');
+  const elBtnCopyAudio = document.getElementById('btn-copy-audio');
 
   // Visual Lab UI elements (live WebGL2 tuning)
   const visPresetBtns = Array.from(document.querySelectorAll('#visual-presets .pill-btn'));
@@ -315,6 +346,9 @@
   const eruptAge = new Float32Array(MESH.count);
   const quenchAge = new Float32Array(MESH.count);
   let shakeMag = 0;
+  let impactPunch = 0;
+  let chainAudioStep = 0;
+  let calderasAwakenedRun = 0;
   let animTime = 0;
   let lastTs = 0;
 
@@ -811,20 +845,25 @@
         ensureFullHeatmap();
         if (solution.optimalStrikes.length > 0) focusTile(solution.optimalStrikes[0]);
       }
+      if (audio) audio.playRunFinish(pct);
       updateHistoryUI();
     } else {
       lastOptimalStats = runStats;
+      if (audio) audio.playRunFinish(100);
       updateRunStatsUI();
     }
     updateButtons();
   }
 
   function startCascade(strikes, optimalFlag) {
+    if (audio) audio.unlock();
     isOptimalPreview = !!optimalFlag;
     selectedStrikes = strikes.slice();
     aimedTile = -1;
     inspectingRunIdx = -1;
     lastOptimalStats = null;
+    chainAudioStep = 0;
+    calderasAwakenedRun = 0;
     autoRotateIdle = false;
     elProgFill.style.width = '0%';
 
@@ -840,6 +879,17 @@
       quenchAge.fill(1.0);
       simState = Sim.createSimState(planet, strikes, params);
       while (!simState.done) Sim.stepSim(simState);
+      const scInst = Sim.scoreState(planet, simState);
+      shakeMag = 5.2;
+      impactPunch = 0.020;
+      if (audio) {
+        const s0 = strikes[0];
+        audio.playInstantSummary({
+          elev: s0 != null ? planet.elev[s0] : 1,
+          calderasHit: scInst.calderasHit,
+          glaciersHit: simState.glaciersTriggered,
+        });
+      }
       finishRun();
       return;
     }
@@ -848,11 +898,13 @@
     simTickAcc = 0;
     eruptAge.fill(0);
     quenchAge.fill(0);
+    const meteorDur = speed === 2 ? 0.16 : speed <= 0.25 ? 0.55 : speed <= 0.5 ? 0.40 : 0.28;
     meteorQueue = strikes.map((tile, idx) => ({
       tile,
       t: -idx * 0.08,
-      dur: speed === 2 ? 0.16 : speed <= 0.25 ? 0.55 : speed <= 0.5 ? 0.40 : 0.28,
+      dur: meteorDur,
     }));
+    if (audio) audio.playMeteorLaunch(meteorDur);
     meteorWaiting = true;
     running = false;
     updateHistoryUI();
@@ -898,6 +950,7 @@
   }, { passive: false });
 
   canvasWrap.addEventListener('pointerdown', (ev) => {
+    if (audio) audio.unlock();
     canvasWrap.setPointerCapture(ev.pointerId);
     activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 
@@ -991,6 +1044,7 @@
           if (aimedTile >= 0) {
             aimedTile = -1;
             selectedStrikes = [];
+            if (audio) audio.playAimCancel();
             updateButtons();
           }
         } else if (aimedTile === tile) {
@@ -1000,6 +1054,13 @@
           // First tap locks aim reticle cleanly (clearing any old aftermath so Glacier & Caldera previews read crisp!)
           aimedTile = tile;
           selectedStrikes = [tile];
+          if (audio) {
+            audio.playAimLock({
+              elev: planet.elev[tile],
+              isGlacier: !!(params.glacierQuench && planet.isGlacier[tile]),
+              isCaldera: !!(params.superCalderas && planet.isCaldera[tile]),
+            });
+          }
           if (simState) {
             simState = null;
             inspectingRunIdx = -1;
@@ -1043,7 +1104,13 @@
     } else if (ev.key === 'Escape' && aimedTile >= 0) {
       aimedTile = -1;
       selectedStrikes = [];
+      if (audio) audio.playAimCancel();
       updateButtons();
+    } else if (ev.key === 'm' || ev.key === 'M') {
+      if (audio) {
+        audio.toggleMute();
+        syncMuteUI();
+      }
     } else if (ev.key === '+' || ev.key === '=') {
       setTargetZoom(targetZoomFactor * 0.90);
     } else if (ev.key === '-' || ev.key === '_') {
@@ -1096,9 +1163,108 @@
     resizeCanvas();
   }
 
+  if (elBtnMute) {
+    elBtnMute.onclick = () => {
+      if (!audio) return;
+      audio.toggleMute();
+      syncMuteUI();
+    };
+  }
   if (elRenderGL) elRenderGL.onclick = () => setRendererMode(true);
   if (elRender2D) elRender2D.onclick = () => setRendererMode(false);
   if (elRendererBadge) elRendererBadge.onclick = () => setRendererMode(!useWebGL);
+
+  // Sound Lab live listeners (instant preset switch + audition!)
+  function syncAudioUI() {
+    if (!audio || !elAudVol) return;
+    const cfg = audio.getSettings();
+    elAudAimClicks.checked = !!cfg.aimClicks;
+    elAudFinishChord.checked = !!cfg.finishChord;
+    elAudVol.value = String(cfg.volume);
+    elAudMel.value = String(cfg.melody);
+    elAudBass.value = String(cfg.bass);
+    elAudRev.value = String(cfg.reverb);
+    elAudBri.value = String(cfg.brightness);
+    elValAudVol.textContent = cfg.volume.toFixed(2);
+    elValAudMel.textContent = cfg.melody.toFixed(2);
+    elValAudBass.textContent = cfg.bass.toFixed(2);
+    elValAudRev.textContent = cfg.reverb.toFixed(2);
+    elValAudBri.textContent = cfg.brightness.toFixed(2);
+  }
+
+  function readAudioFromUI() {
+    if (!audio || !elAudVol) return;
+    audio.setSettings({
+      aimClicks: !!elAudAimClicks.checked,
+      finishChord: !!elAudFinishChord.checked,
+      volume: parseFloat(elAudVol.value),
+      melody: parseFloat(elAudMel.value),
+      bass: parseFloat(elAudBass.value),
+      reverb: parseFloat(elAudRev.value),
+      brightness: parseFloat(elAudBri.value),
+    });
+    syncAudioUI();
+  }
+
+  function setAudPresetActive(key) {
+    audPresetBtns.forEach((b) => b.classList.toggle('active', b.dataset.apreset === key));
+  }
+
+  audPresetBtns.forEach((btn) => {
+    btn.onclick = () => {
+      if (!audio) return;
+      audio.setPreset(btn.dataset.apreset);
+      syncAudioUI();
+      setAudPresetActive(btn.dataset.apreset);
+      audio.audition('chain');
+      syncMuteUI();
+    };
+  });
+
+  audTestBtns.forEach((btn) => {
+    btn.onclick = () => {
+      if (!audio) return;
+      audio.audition(btn.dataset.aud);
+      syncMuteUI();
+    };
+  });
+
+  [elAudAimClicks, elAudFinishChord, elAudVol, elAudMel, elAudBass, elAudRev, elAudBri].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('input', readAudioFromUI);
+    el.addEventListener('change', readAudioFromUI);
+  });
+  syncAudioUI();
+
+  if (elBtnCopyAudio) {
+    elBtnCopyAudio.onclick = () => {
+      if (!audio) return;
+      const payload = JSON.stringify(audio.getSettings(), null, 2);
+      const done = () => {
+        elBtnCopyAudio.textContent = 'Copied!';
+        setTimeout(() => { elBtnCopyAudio.textContent = 'Copy Sound'; }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(payload).then(done).catch(() => {
+          const ta = document.createElement('textarea');
+          ta.value = payload;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          done();
+        });
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = payload;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      }
+    };
+  }
 
   // Visual Lab live listeners (zero reload, updates next 16ms frame!)
   function syncVisualUI() {
@@ -1314,7 +1480,7 @@
 
   function projVec(vx, vy, vz, scale) {
     const r = qRotateVec(quat, vx, vy, vz);
-    const effR = globeR / zoomFactor;
+    const effR = globeR / Math.max(0.58, zoomFactor - impactPunch);
     const sx = globeCx + r[0] * effR * scale;
     const sy = globeCy - r[1] * effR * scale;
     return [sx, sy, r[2]];
@@ -1453,10 +1619,16 @@
         meteorQueue = [];
         simState = Sim.createSimState(planet, struck, params);
         running = true;
-        shakeMag = Math.min(10, 6.5);
+        const sMain = struck[0];
+        const mainElev = sMain != null ? planet.elev[sMain] : 1;
+        shakeMag = Math.min(10, 5.5 + mainElev * 1.15);
+        impactPunch = Math.min(0.036, impactPunch + 0.018 + mainElev * 0.004);
         for (const s of struck) {
-          const isGlac = params.glacierQuench && planet.isGlacier[s];
+          const isGlac = !!(params.glacierQuench && planet.isGlacier[s]);
+          const isCal = !!(params.superCalderas && planet.isCaldera[s]);
           const isGL = useWebGL && !!glRenderer;
+          if (isCal) calderasAwakenedRun++;
+          if (audio) audio.playMeteorImpact({ elev: planet.elev[s], isGlacier: isGlac, isCaldera: isCal });
           if (isGlac) {
             spawnParticles(s, isGL ? 42 : 26, 1.35, [145, 238, 255], { hdr: 2.2, size3d: 0.045, gravity: 0.9 });
           } else {
@@ -1480,33 +1652,64 @@
         const more = Sim.stepSim(simState);
         const acts = planet.activeIndices;
         let eruptedNow = 0;
+        let maxEruptElev = 1;
+        let ashSum = 0;
+        let calderasNow = 0;
+        let glaciersNow = 0;
+        let quenchedNow = 0;
         for (let k = 0; k < acts.length; k++) {
           const i = acts[k];
           if (simState.toppleTick[i] === prevTick + 1) {
             eruptedNow++;
+            if (planet.elev[i] > maxEruptElev) maxEruptElev = planet.elev[i];
+            ashSum += planet.damp[i];
             const isCal = params.superCalderas && planet.isCaldera[i];
             if (isCal) {
+              calderasNow++;
+              calderasAwakenedRun++;
               // Signature Super-Caldera geyser plume + incandescent core burst + deep shake!
               spawnParticles(i, isGL ? 64 : 32, 1.72, [255, 224, 108], { hdr: 3.3, size3d: 0.048, liftMult: 1.75, maxLife: 0.72, lifeVar: 0.58 });
               if (isGL) {
                 spawnParticles(i, 16, 1.15, [255, 248, 195], { hdr: 3.8, size3d: 0.072, liftMult: 1.35, maxLife: 0.34, lifeVar: 0.24, gravity: 0.45 });
               }
               shakeMag = Math.min(11, shakeMag + 3.4);
+              impactPunch = Math.min(0.038, impactPunch + 0.022);
             } else {
               spawnParticles(i, (isGL ? 10 : 6) * planet.elev[i], 0.78 + planet.elev[i] * 0.22, null, { hdr: 2.3, size3d: 0.030 });
             }
           } else if (simState.glacierRuptured[i] && simState.quenchFlash[i] > 0.95) {
+            glaciersNow++;
             // Signature Glacier Lake rupture: sharp icy frost-shard shatter + cold mist shockwave!
             spawnParticles(i, isGL ? 38 : 22, 1.28, [165, 245, 255], { hdr: 2.6, size3d: 0.042, liftMult: 1.25, maxLife: 0.55, lifeVar: 0.40, gravity: 1.15 });
             spawnParticles(i, isGL ? 18 : 10, 0.72, [215, 250, 255], { hdr: 1.65, size3d: 0.078, gravity: -0.22, liftMult: 0.75, alphaMult: 0.62, maxLife: 0.85, lifeVar: 0.45 });
-            shakeMag = Math.min(10, shakeMag + 1.6);
+            shakeMag = Math.min(10, shakeMag + 1.8);
+            impactPunch = Math.min(0.035, impactPunch + 0.012);
           } else if (simState.quenchFlash[i] > 0.95) {
+            quenchedNow++;
             // Billowing cool white-cyan steam clouds where glacial meltwater quenches hot rock!
             spawnParticles(i, isGL ? 18 : 9, 0.64, [195, 244, 255], { hdr: 1.55, size3d: 0.068, gravity: -0.32, liftMult: 0.72, alphaMult: 0.62, maxLife: 0.88, lifeVar: 0.48 });
           }
         }
         if (eruptedNow > 0) {
-          shakeMag = Math.min(9, shakeMag + eruptedNow * 0.9);
+          chainAudioStep++;
+          shakeMag = Math.min(9.5, shakeMag + eruptedNow * 0.72);
+          if (audio) {
+            audio.playPlateErupt({
+              elev: maxEruptElev,
+              ash: ashSum / eruptedNow,
+              chainStep: chainAudioStep,
+              batchCount: eruptedNow,
+              speed,
+            });
+          }
+        }
+        if (calderasNow > 0 && audio) {
+          audio.playCalderaAwaken(calderasAwakenedRun);
+        }
+        if (glaciersNow > 0 && audio) {
+          audio.playGlacierRupture();
+        } else if (quenchedNow > 0 && audio) {
+          audio.playQuenchSteam(quenchedNow);
         }
         if (!more) finishRun();
       }
@@ -1530,6 +1733,8 @@
 
     shakeMag *= Math.pow(0.008, dt);
     if (shakeMag < 0.08) shakeMag = 0;
+    impactPunch *= Math.pow(0.0008, dt);
+    if (impactPunch < 0.0005) impactPunch = 0;
 
     for (let i = sparks.length - 1; i >= 0; i--) {
       const sp = sparks[i];
@@ -1549,6 +1754,7 @@
     }
 
     // --- Render Frame (WebGL2 HDR GPU primary, Canvas 2D toggleable/fallback) ---
+    const effZoom = Math.max(0.58, zoomFactor - impactPunch);
     if (useWebGL && glRenderer) {
       glRenderer.render({
         planet,
@@ -1556,7 +1762,7 @@
         solution,
         params,
         quat,
-        zoomFactor,
+        zoomFactor: effZoom,
         shakeMag,
         animTime,
         hoverTile,
@@ -1576,7 +1782,7 @@
       requestAnimationFrame(renderFrame);
       return;
     }
-    const effGlobeR = globeR / zoomFactor;
+    const effGlobeR = globeR / effZoom;
     ctx.clearRect(0, 0, cssW, cssH);
 
     const bgGrad = ctx.createRadialGradient(globeCx, globeCy, effGlobeR * 0.3, globeCx, globeCy, Math.max(cssW, cssH) * 0.75);
@@ -1596,7 +1802,9 @@
 
     ctx.save();
     if (shakeMag > 0) {
-      ctx.translate((Math.random() - 0.5) * shakeMag, (Math.random() - 0.5) * shakeMag);
+      const sx2d = shakeMag * (Math.sin(animTime * 47.0) * 0.65 + Math.cos(animTime * 79.3) * 0.35);
+      const sy2d = shakeMag * (Math.cos(animTime * 53.7) * 0.65 + Math.sin(animTime * 89.1) * 0.35);
+      ctx.translate(sx2d, sy2d);
     }
 
     // Atmospheric halo

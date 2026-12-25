@@ -240,6 +240,45 @@ html, body {
   flex-shrink: 0;
 }
 
+.mute-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #172434;
+  border: 1px solid #304b69;
+  color: #cfe6ff;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mute-btn:hover {
+  filter: brightness(1.18);
+}
+
+.mute-btn .ico-sound-off {
+  display: none;
+}
+
+.mute-btn.muted {
+  background: #1c1f26;
+  border-color: #3d4452;
+  color: #828e9e;
+}
+
+.mute-btn.muted .ico-sound-on {
+  display: none;
+}
+
+.mute-btn.muted .ico-sound-off {
+  display: inline-block;
+}
+
 .renderer-badge {
   font-size: 10px;
   font-weight: 700;
@@ -455,6 +494,35 @@ html, body {
 
 .pill-btn.span-2 {
   grid-column: span 2;
+}
+
+/* Sound Lab Audition Row */
+.audition-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.aud-btn {
+  text-align: center;
+  padding: 5px 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.aud-btn.aud-impact {
+  border-color: #7c4223;
+  color: #ffcba8;
+}
+
+.aud-btn.aud-caldera {
+  border-color: #8c6a1f;
+  color: #ffe399;
+}
+
+.aud-btn.aud-glacier {
+  border-color: #277996;
+  color: #9bf0ff;
 }
 
 /* Visual Lab live toggles */

@@ -2,7 +2,7 @@
 
 A staged, part-by-part plan to take **Tectonic Impact** (our 3D geodesic Voronoi tectonic planet game) from prototype to live public deployment.
 
-**Current Status:** Parts 1, 2 & 3 complete · Next up: **Part 4 (Procedural Audio & Tactile Impact Juice)**.
+**Current Status:** Parts 1–4 complete · Next up: **Part 5 (Daily Product Loop, Persistence & Viral Shareability)**.
 
 ---
 
@@ -31,15 +31,15 @@ A staged, part-by-part plan to take **Tectonic Impact** (our 3D geodesic Voronoi
 
 ---
 
-## Part 4 — Procedural Audio & Tactile Impact Juice
+## Part 4 — Procedural Audio & Tactile Impact Juice *(Done)*
 **Goal:** Give meteor impacts, volcanic chains, glacier floods, and caldera awakenings visceral physical weight using zero-download Web Audio API synthesis.
-- **Meteor Impact:** Atmospheric entry whoosh + deep sub-bass planetary impact boom scaled by impact elevation.
-- **Terrain-Aware Chain Resonance:** Pitch-escalating volcanic fracture audio as chains propagate — deep granite landslide rumble for **Mountains**, crisp basalt cracks for **Hills & Plains**, and muffled dusty thumps across **Ash Basins**.
-- **Signature Feature Audio:**
-  - **Glacier Lake Rupture:** Sharp crystalline ice shatter + rushing water surge + sizzling steam hiss as magma gets quenched.
-  - **Super-Caldera Awakening:** Deep resonant volcanic horn / magma geyser roar when one of the 4 golden calderas blows.
-- **Tactile Feedback:** Subtle velocity-damped camera micro-shake scaled by eruption intensity + triumphant harmonic chord on `95%+` / `100.0%` + clean persisted **Mute** toggle.
-- **Done when:** Dropping a meteor feels punchy and cinematic both with sound on and muted, and you can tell by ear alone when a glacier ruptures or a Super-Caldera erupts.
+- Built zero-dependency procedural Web Audio synthesizer ([audio.js](file:///home/lserfilippi/dailyslop/audio.js)) with dynamics compression, synthesized cavern impulse-response reverb, voice polyphony throttling, and `localStorage`-persisted Mute toggle (`#btn-mute` + `M` key).
+- **Meteor Impact & Aiming:** Subtle elevation/feature-pitched stone aim cues, atmospheric meteor entry whoosh synced to descent speed (`0.25×`–`2×`), and deep sub-bass planetary impact boom scaled by elevation.
+- **Terrain-Aware Chain Resonance:** Escalating obsidian pentatonic fracture harmonics paired with distinct physical rock textures — granite landslide rumble for **Mountains**, basalt snaps for **Hills**, sharp cracks for **Plains**, and muffled dusty thumps in **Ash Basins**.
+- **Signature Feature Audio & Tactile Juice:**
+  - **Glacier Lake Rupture:** Sparkling crystalline ice-shard burst + rushing cold water surge + sizzling valley quench steam hiss.
+  - **Super-Caldera Awakening:** Deep climbing brassy volcanic power-fifth horn (`1st`–`4th` caldera) + sub-bass drop + magma geyser roar.
+  - **Tactile Feedback:** Velocity-damped harmonic camera micro-shake + subtle zoom impact punch (works muted too) + radiant resolution chords on `88%` / `95%+` / `100.0%`.
 
 ---
 
