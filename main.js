@@ -34,14 +34,50 @@
   const canvasWrap = document.getElementById('canvas-wrap');
   const canvasGL = document.getElementById('globe-gl');
   const canvas2D = document.getElementById('globe-2d');
-  const glRenderer = (window.TectonicGLRenderer && window.TectonicGLRenderer.create)
-    ? window.TectonicGLRenderer.create(canvasGL, MESH)
+  const isCoarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  let preferWebGLBeforeLoss = true;
+  let userChose2D = false;
+  let useWebGL = false;
+  let glRenderer = null;
+
+  function handleGLReady() {
+    if (!userChose2D && glRenderer && glRenderer.isReady()) {
+      useWebGL = true;
+      preferWebGLBeforeLoss = true;
+      syncRendererUI();
+      resizeCanvas();
+    }
+  }
+
+  function handleGLContextLost() {
+    preferWebGLBeforeLoss = useWebGL;
+    useWebGL = false;
+    syncRendererUI();
+    resizeCanvas();
+  }
+
+  function handleGLContextRestored() {
+    if (preferWebGLBeforeLoss && !userChose2D && glRenderer && glRenderer.isReady()) {
+      useWebGL = true;
+      syncRendererUI();
+      resizeCanvas();
+    }
+  }
+
+  glRenderer = (window.TectonicGLRenderer && window.TectonicGLRenderer.create)
+    ? window.TectonicGLRenderer.create(canvasGL, MESH, {
+      asyncCompile: true,
+      onReady: handleGLReady,
+      onContextLost: handleGLContextLost,
+      onContextRestored: handleGLContextRestored,
+    })
     : null;
   const audio = (window.TectonicAudio && window.TectonicAudio.create)
     ? window.TectonicAudio.create()
     : null;
   const ctx = canvas2D.getContext('2d');
-  let useWebGL = !!glRenderer;
+  useWebGL = !!(glRenderer && glRenderer.isReady && glRenderer.isReady());
+  preferWebGLBeforeLoss = !!glRenderer;
 
   const elBtnMute = document.getElementById('btn-mute');
   const elMuteLabel = document.getElementById('mute-label');
@@ -50,6 +86,7 @@
   const elRenderGL = document.getElementById('render-gl');
   const elRender2D = document.getElementById('render-2d');
   const elOnboardToast = document.getElementById('onboard-toast');
+  const elOnboardToastText = document.getElementById('onboard-toast-text');
   const elBtnDismissOnboard = document.getElementById('btn-dismiss-onboard');
 
   let labMode = /(?:^|[?&])lab=1(?:&|$)/.test(window.location.search || '');
@@ -72,17 +109,19 @@
   syncMuteUI();
 
   function syncRendererUI() {
+    const glAvail = !!(glRenderer && (!glRenderer.isReady || glRenderer.isReady()));
+    if (!glAvail) useWebGL = false;
     canvasGL.classList.toggle('hidden', !useWebGL);
     canvas2D.classList.toggle('hidden', useWebGL);
     if (elRenderGL) {
-      elRenderGL.disabled = !glRenderer;
+      elRenderGL.disabled = !glAvail;
       elRenderGL.classList.toggle('active', useWebGL);
     }
     if (elRender2D) {
       elRender2D.classList.toggle('active', !useWebGL);
     }
     if (elRendererBadge) {
-      if (useWebGL && glRenderer) {
+      if (useWebGL && glAvail) {
         elRendererBadge.textContent = glRenderer.label;
         elRendererBadge.classList.remove('fallback');
       } else {
@@ -347,6 +386,7 @@
   }
 
   let bootTodayNum = getTodayDayNum();
+  let rolloverNotified = false;
 
   function getSavedDay(dayNum) {
     return dailyStore.days[String(dayNum)] || null;
@@ -399,6 +439,9 @@
 
   function initOnboardingToast() {
     if (!elOnboardToast || dailyStore.seenOnboarding) return;
+    if (elOnboardToastText && isCoarsePointer) {
+      elOnboardToastText.textContent = 'Drag to spin · Pinch to zoom · Tap crust to aim, tap again to drop';
+    }
     elOnboardToast.classList.remove('hidden');
     setTimeout(() => {
       dismissOnboarding();
@@ -447,7 +490,12 @@
   let zoomFactor = 1.0;
   let targetZoomFactor = 1.0;
 
+  const TAP_DEADZONE_PX = 6;
   let dragging = false;
+  let dragExceeded = false;
+  let primaryPointerId = null;
+  let pointerStartX = 0;
+  let pointerStartY = 0;
   let lastPointerX = 0;
   let lastPointerY = 0;
   let dragDist = 0;
@@ -640,8 +688,7 @@
       rebuildWorld(true);
       return;
     }
-    const total = Manifest.TOTAL_DAYS;
-    currentDayNum = ((dayNum - 1) % total + total) % total + 1;
+    currentDayNum = Math.max(1, Math.floor(dayNum || getTodayDayNum()));
     activeCurated = Manifest.getDailyPlanet(currentDayNum);
     customSandbox = false;
     labCustomPhysics = false;
@@ -884,12 +931,21 @@
     if (liveToday > bootTodayNum) {
       elUtcCountdown.textContent = 'New Planet Ready!';
       elUtcCountdown.classList.add('ready');
+      elUtcCountdown.disabled = false;
+      elUtcCountdown.title = 'Load today\'s newly released UTC daily planet';
+      if (!rolloverNotified) {
+        rolloverNotified = true;
+        updateDailyRecordUI();
+      }
       return;
     }
+    rolloverNotified = false;
     elUtcCountdown.classList.remove('ready');
+    elUtcCountdown.disabled = true;
+    elUtcCountdown.title = 'Time until next UTC daily planet';
     const now = new Date();
     const nextUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
-    const remSec = Math.max(0, Math.floor((nextUtc - now.getTime()) / 1000));
+    const remSec = Math.max(1, Math.ceil((nextUtc - now.getTime()) / 1000));
     const hh = String(Math.floor(remSec / 3600)).padStart(2, '0');
     const mm = String(Math.floor((remSec % 3600) / 60)).padStart(2, '0');
     const ss = String(remSec % 60).padStart(2, '0');
@@ -1033,16 +1089,19 @@
     } else if (locked) {
       elHint.textContent = 'Daily runs complete — click Runs 1–4 to inspect, view Heatmap, or Play 100%.';
     } else if (aimedTile >= 0) {
-      elHint.textContent = 'Target locked — tap it again, click Drop Meteor, or press Space to fire (drag to inspect).';
+      elHint.textContent = isCoarsePointer
+        ? 'Target locked — tap it again or tap Drop Meteor to fire (drag to inspect).'
+        : 'Target locked — tap it again, click Drop Meteor, or press Space to fire (drag to inspect).';
     } else if (inspectingRunIdx >= 0 && simState && simState.done) {
       elHint.textContent = `Inspecting Run ${inspectingRunIdx + 1} aftermath — glowing rims almost cracked! Tap crust to aim next strike.`;
     } else if (simState && simState.done) {
       elHint.textContent = 'Glowing pulsing rims almost cracked! Click any Run to inspect, or tap crust to aim your next strike.';
     } else if (selectedStrikes.length < params.strikes) {
       const rem = params.strikes - selectedStrikes.length;
+      const zoomHint = isCoarsePointer ? 'Pinch to zoom' : 'Scroll to zoom';
       elHint.textContent = rem === 1
-        ? 'Drag to orbit · Scroll to zoom · Tap any crust plate to aim.'
-        : `Drag to orbit · Scroll to zoom · Tap ${rem} crust plates to aim.`;
+        ? `Drag to orbit · ${zoomHint} · Tap any crust plate to aim.`
+        : `Drag to orbit · ${zoomHint} · Tap ${rem} crust plates to aim.`;
     } else {
       elHint.textContent = 'Press Drop Meteor or Space to launch the cascade.';
     }
@@ -1353,6 +1412,11 @@
   }
 
   window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 80));
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => resizeCanvas());
+    ro.observe(canvasWrap);
+  }
 
   function pickTile(px, py) {
     if (useWebGL && glRenderer) return glRenderer.pickTile(px, py, quat, planet, zoomFactor);
@@ -1374,32 +1438,41 @@
     setTargetZoom(targetZoomFactor * (1 + delta * 0.0012));
   }, { passive: false });
 
+  // Guard Safari/iOS page-zoom gestures inside the 3D globe canvas
+  canvasWrap.addEventListener('gesturestart', (ev) => ev.preventDefault(), { passive: false });
+  canvasWrap.addEventListener('gesturechange', (ev) => ev.preventDefault(), { passive: false });
+
   canvasWrap.addEventListener('pointerdown', (ev) => {
     dismissOnboarding();
     if (audio) audio.unlock();
-    canvasWrap.setPointerCapture(ev.pointerId);
+    try { canvasWrap.setPointerCapture(ev.pointerId); } catch (_) {}
     activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
 
-    if (activePointers.size === 2) {
+    if (activePointers.size >= 2) {
       const pts = Array.from(activePointers.values());
       pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
       pinchStartZoom = targetZoomFactor;
       wasPinching = true;
       dragging = false;
+      dragExceeded = false;
+      primaryPointerId = null;
+      velYaw = 0;
+      velPitch = 0;
       canvasWrap.classList.remove('dragging');
       return;
     }
 
     wasPinching = false;
     dragging = true;
-    targetQuat = null;
-    autoRotateIdle = false;
+    dragExceeded = false;
+    primaryPointerId = ev.pointerId;
+    pointerStartX = ev.clientX;
+    pointerStartY = ev.clientY;
     lastPointerX = ev.clientX;
     lastPointerY = ev.clientY;
     dragDist = 0;
     velYaw = 0;
     velPitch = 0;
-    canvasWrap.classList.add('dragging');
   });
 
   canvasWrap.addEventListener('pointermove', (ev) => {
@@ -1411,7 +1484,7 @@
       activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     }
 
-    if (activePointers.size === 2) {
+    if (activePointers.size >= 2) {
       const pts = Array.from(activePointers.values());
       const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
       if (pinchStartDist > 0) {
@@ -1421,24 +1494,41 @@
       return;
     }
 
-    if (dragging) {
+    if (dragging && ev.pointerId === primaryPointerId) {
+      const totalDisp = Math.hypot(ev.clientX - pointerStartX, ev.clientY - pointerStartY);
+      if (!dragExceeded) {
+        // Strict < 6 px tap deadzone so thumb jitter never rotates or injects inertia on tap!
+        if (totalDisp < TAP_DEADZONE_PX) return;
+        dragExceeded = true;
+        targetQuat = null;
+        autoRotateIdle = false;
+        lastPointerX = ev.clientX;
+        lastPointerY = ev.clientY;
+        dragDist = totalDisp;
+        canvasWrap.classList.add('dragging');
+        hoverTile = -1;
+        return;
+      }
+
       const dx = ev.clientX - lastPointerX;
       const dy = ev.clientY - lastPointerY;
       lastPointerX = ev.clientX;
       lastPointerY = ev.clientY;
       dragDist += Math.hypot(dx, dy);
 
-      const sens = 0.0072 * Math.sqrt(zoomFactor);
+      const minDim = Math.max(260, Math.min(cssW, cssH));
+      const screenScale = Math.max(0.85, Math.min(1.35, 420 / minDim));
+      const sens = 0.0072 * screenScale * Math.sqrt(zoomFactor);
       const qY = qFromAxisAngle(0, 1, 0, dx * sens);
       const qX = qFromAxisAngle(1, 0, 0, dy * sens);
       quat = qNormalize(qMul(qX, qMul(qY, quat)));
-      velYaw = dx * sens;
-      velPitch = dy * sens;
+      velYaw = Math.max(-0.22, Math.min(0.22, dx * sens));
+      velPitch = Math.max(-0.22, Math.min(0.22, dy * sens));
       hoverTile = -1;
       return;
     }
 
-    if (!running && !meteorWaiting && !dailyLocked()) {
+    if (ev.pointerType !== 'touch' && !running && !meteorWaiting && !dailyLocked()) {
       hoverTile = pickTile(px, py);
       canvasWrap.classList.toggle('hover-crust', hoverTile >= 0);
     } else {
@@ -1454,14 +1544,23 @@
     if (wasPinching) {
       if (activePointers.size === 0) wasPinching = false;
       dragging = false;
+      dragExceeded = false;
+      primaryPointerId = null;
       canvasWrap.classList.remove('dragging');
       return;
     }
-    if (!dragging) return;
+    if (!dragging || ev.pointerId !== primaryPointerId) return;
+
+    const totalDisp = Math.hypot(ev.clientX - pointerStartX, ev.clientY - pointerStartY);
+    const wasTap = ev.type === 'pointerup' && !dragExceeded && dragDist < TAP_DEADZONE_PX && totalDisp < TAP_DEADZONE_PX;
     dragging = false;
+    dragExceeded = false;
+    primaryPointerId = null;
     canvasWrap.classList.remove('dragging');
 
-    if (dragDist < 6 && !running && !meteorWaiting && !dailyLocked()) {
+    if (wasTap && !running && !meteorWaiting && !dailyLocked()) {
+      velYaw = 0;
+      velPitch = 0;
       const rect = canvasWrap.getBoundingClientRect();
       const tile = pickTile(ev.clientX - rect.left, ev.clientY - rect.top);
       if (params.strikes === 1) {
@@ -1579,7 +1678,10 @@
   });
 
   function setRendererMode(wantGL) {
-    useWebGL = !!(wantGL && glRenderer);
+    const glAvail = !!(glRenderer && (!glRenderer.isReady || glRenderer.isReady()));
+    userChose2D = !wantGL;
+    useWebGL = !!(wantGL && glAvail);
+    preferWebGLBeforeLoss = !!wantGL;
     syncRendererUI();
     resizeCanvas();
   }
@@ -1630,14 +1732,18 @@
       const liveToday = getTodayDayNum();
       if (liveToday > bootTodayNum) {
         bootTodayNum = liveToday;
+        rolloverNotified = false;
         mode = 'daily';
-        elModeDaily.classList.add('active');
-        elModeSandbox.classList.remove('active');
+        syncModeUI();
         loadCuratedDay(liveToday);
         updateUtcCountdown();
       }
     };
   }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) updateUtcCountdown();
+  });
+  window.addEventListener('focus', updateUtcCountdown);
   if (elRenderGL) elRenderGL.onclick = () => setRendererMode(true);
   if (elRender2D) elRender2D.onclick = () => setRendererMode(false);
   if (elRendererBadge) elRendererBadge.onclick = () => setRendererMode(!useWebGL);
@@ -1814,12 +1920,12 @@
   };
 
   elBtnPrevDay.onclick = () => {
-    if (!labMode) return;
-    loadCuratedDay(currentDayNum - 1);
+    if (!labMode || !Manifest) return;
+    loadCuratedDay(currentDayNum <= 1 ? Manifest.TOTAL_DAYS : currentDayNum - 1);
   };
 
   elBtnNextDay.onclick = () => {
-    if (!labMode) return;
+    if (!labMode || !Manifest) return;
     loadCuratedDay(currentDayNum + 1);
   };
 
@@ -2029,13 +2135,15 @@
       quat = qSlerp(quat, targetQuat, Math.min(1, dt * 6.5));
       const d = Math.abs(quat[0] * targetQuat[0] + quat[1] * targetQuat[1] + quat[2] * targetQuat[2] + quat[3] * targetQuat[3]);
       if (d > 0.9999) targetQuat = null;
-    } else if (!dragging) {
+    } else if (!dragging || !dragExceeded) {
       if (Math.abs(velYaw) > 0.0002 || Math.abs(velPitch) > 0.0002) {
-        const qY = qFromAxisAngle(0, 1, 0, velYaw);
-        const qX = qFromAxisAngle(1, 0, 0, velPitch);
+        const frameScale = dt * 60;
+        const damp = Math.pow(0.91, frameScale);
+        const qY = qFromAxisAngle(0, 1, 0, velYaw * frameScale);
+        const qX = qFromAxisAngle(1, 0, 0, velPitch * frameScale);
         quat = qNormalize(qMul(qX, qMul(qY, quat)));
-        velYaw *= 0.91;
-        velPitch *= 0.91;
+        velYaw *= damp;
+        velPitch *= damp;
       } else if (autoRotateIdle && !running && !meteorWaiting) {
         const qIdle = qFromAxisAngle(0, 1, 0, dt * 0.14);
         quat = qNormalize(qMul(qIdle, quat));
@@ -2191,8 +2299,11 @@
     }
 
     // --- Render Frame (WebGL2 HDR GPU primary, Canvas 2D toggleable/fallback) ---
+    if (glRenderer && glRenderer.pollReady && !glRenderer.isReady() && !glRenderer.isContextLost()) {
+      glRenderer.pollReady();
+    }
     const effZoom = Math.max(0.58, zoomFactor - impactPunch);
-    if (useWebGL && glRenderer) {
+    if (useWebGL && glRenderer && glRenderer.isReady()) {
       glRenderer.render({
         planet,
         simState,

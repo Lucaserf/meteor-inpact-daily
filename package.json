@@ -1,0 +1,18 @@
+{
+  "name": "tectonic-impact",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Daily 3D geodesic Voronoi tectonic planet physics puzzle (WebGL2 + Web Audio)",
+  "scripts": {
+    "dev": "vite --host",
+    "verify:manifest": "node verify_manifest.js",
+    "prebuild": "npm run verify:manifest",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "serve": "node serve_lan.js",
+    "curate": "node curate_daily.js"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

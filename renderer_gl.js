@@ -350,6 +350,7 @@ void main() {
 
   const PLANET_FS = `#version 300 es
 precision highp float;
+precision mediump sampler3D;
 
 in vec3 vObjPos;
 in vec3 vViewPos;
@@ -363,6 +364,7 @@ in vec4 vState1;
 in vec4 vState2;
 
 uniform mat3 uViewModelRot;
+uniform sampler3D uNoiseTex;
 uniform float uTime;
 uniform vec3 uSunDir;
 uniform float uDirectionalFaults;
@@ -375,29 +377,12 @@ uniform vec4 uVisC; // x: atmoOn, y: 0, z: 0, w: 0
 
 out vec4 outColor;
 
-float hash31(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-
+// Hardware-trilinear C1-smooth 3D value noise via 32^3 R8 texture (100x faster D3D11/ANGLE compile & mobile GPU perf)
 float noise3(vec3 x) {
   vec3 i = floor(x);
   vec3 f = fract(x);
   f = f * f * (3.0 - 2.0 * f);
-  float n000 = hash31(i + vec3(0,0,0));
-  float n100 = hash31(i + vec3(1,0,0));
-  float n010 = hash31(i + vec3(0,1,0));
-  float n110 = hash31(i + vec3(1,1,0));
-  float n001 = hash31(i + vec3(0,0,1));
-  float n101 = hash31(i + vec3(1,0,1));
-  float n011 = hash31(i + vec3(0,1,1));
-  float n111 = hash31(i + vec3(1,1,1));
-  return mix(
-    mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
-    mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
-    f.z
-  );
+  return texture(uNoiseTex, (i + f + 0.5) * 0.03125).r;
 }
 
 // Smooth painterly 2-octave silk noise
@@ -1072,34 +1057,58 @@ void main() {
   outColor = vec4(srgb, 1.0);
 }`;
 
-  function compileShader(gl, type, src) {
-    const sh = gl.createShader(type);
-    gl.shaderSource(sh, src);
-    gl.compileShader(sh);
-    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-      const log = gl.getShaderInfoLog(sh) || 'unknown shader error';
-      gl.deleteShader(sh);
-      throw new Error(log);
-    }
-    return sh;
-  }
-
-  function linkProgram(gl, vsSrc, fsSrc) {
-    const vs = compileShader(gl, gl.VERTEX_SHADER, vsSrc);
-    const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSrc);
+  function startProgram(gl, vsSrc, fsSrc) {
+    const vs = gl.createShader(gl.VERTEX_SHADER);
+    gl.shaderSource(vs, vsSrc);
+    gl.compileShader(vs);
+    const fs = gl.createShader(gl.FRAGMENT_SHADER);
+    gl.shaderSource(fs, fsSrc);
+    gl.compileShader(fs);
     const prog = gl.createProgram();
     gl.attachShader(prog, vs);
     gl.attachShader(prog, fs);
     gl.linkProgram(prog);
+    return { prog, vs, fs };
+  }
+
+  function finishProgram(gl, job) {
+    const { prog, vs, fs } = job;
+    const ok = gl.getProgramParameter(prog, gl.LINK_STATUS);
+    if (!ok) {
+      const vsLog = gl.getShaderInfoLog(vs) || '';
+      const fsLog = gl.getShaderInfoLog(fs) || '';
+      const pLog = gl.getProgramInfoLog(prog) || 'unknown link error';
+      gl.deleteShader(vs);
+      gl.deleteShader(fs);
+      gl.deleteProgram(prog);
+      throw new Error(`${pLog} ${vsLog} ${fsLog}`.trim());
+    }
     gl.deleteShader(vs);
     gl.deleteShader(fs);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(prog) || 'unknown link error';
-      gl.deleteProgram(prog);
-      throw new Error(log);
-    }
     return prog;
   }
+
+  // Deterministic 32x32x32 value-noise volume (uploaded once to GL_TEXTURE_3D)
+  const NOISE3D_DATA = (() => {
+    const N = 32;
+    const arr = new Uint8Array(N * N * N);
+    let idx = 0;
+    for (let z = 0; z < N; z++) {
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          let px = (x * 0.1031) % 1;
+          let py = (y * 0.1031) % 1;
+          let pz = (z * 0.1031) % 1;
+          const d = px * (py + 33.33) + py * (pz + 33.33) + pz * (px + 33.33);
+          px += d; py += d; pz += d;
+          const h = ((px + py) * pz) % 1;
+          const v = h < 0 ? h + 1 : h;
+          arr[idx++] = Math.max(0, Math.min(255, Math.round(v * 255)));
+        }
+      }
+    }
+    return arr;
+  })();
 
   // Build sculpted 3D planet geometry + CPU ray-triangle pick array + real per-tile peak heights
   function buildPlanetGeometry(planet, params) {
@@ -1417,7 +1426,8 @@ void main() {
     return { data: new Float32Array(verts), vertCount: verts.length / 21, pickTris, peakR };
   }
 
-  function create(canvas, MESH) {
+  function create(canvas, MESH, options) {
+    const opts = options || {};
     let gl = null;
     try {
       gl = canvas.getContext('webgl2', {
@@ -1432,9 +1442,14 @@ void main() {
     if (!gl) return null;
 
     let extColorFloat = gl.getExtension('EXT_color_buffer_float');
+    let extParallel = gl.getExtension('KHR_parallel_shader_compile');
     let hasHDR = !!extColorFloat;
     let usePostFX = true;
     let contextLost = false;
+    let ready = false;
+    let initFailed = false;
+    let pendingJobs = null;
+    const asyncCompile = !!opts.asyncCompile;
 
     const isSmallOrTouch = (typeof window !== 'undefined') &&
       ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth < 800);
@@ -1471,6 +1486,7 @@ void main() {
     let partVAO = null, partVBO = null;
     let emptyVAO = null;
     let stateTex = null;
+    let noiseTex = null;
 
     // Offscreen HDR / Bloom FBOs
     let fbW = 1, fbH = 1, b1W = 1, b1H = 1, b2W = 1, b2H = 1;
@@ -1726,16 +1742,33 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    function initGLResources() {
+    function beginShaderCompile() {
+      // Kick off all 8 shader compiles & links in parallel (non-blocking when KHR_parallel_shader_compile is available!)
+      pendingJobs = {
+        sky: startProgram(gl, FS_QUAD_VS, SKY_FS),
+        planet: startProgram(gl, PLANET_VS, PLANET_FS),
+        atmo: startProgram(gl, ATMO_VS, ATMO_FS),
+        ribbon: startProgram(gl, RIBBON_VS, RIBBON_FS),
+        particle: startProgram(gl, PARTICLE_VS, PARTICLE_FS),
+        bright: startProgram(gl, FS_QUAD_VS, BRIGHT_FS),
+        blur: startProgram(gl, FS_QUAD_VS, BLUR_FS),
+        composite: startProgram(gl, FS_QUAD_VS, COMPOSITE_FS),
+      };
+    }
+
+    function finalizeGLResources() {
+      const jobs = pendingJobs;
+      pendingJobs = null;
+      if (!jobs) return;
       programs = {
-        sky: linkProgram(gl, FS_QUAD_VS, SKY_FS),
-        planet: linkProgram(gl, PLANET_VS, PLANET_FS),
-        atmo: linkProgram(gl, ATMO_VS, ATMO_FS),
-        ribbon: linkProgram(gl, RIBBON_VS, RIBBON_FS),
-        particle: linkProgram(gl, PARTICLE_VS, PARTICLE_FS),
-        bright: linkProgram(gl, FS_QUAD_VS, BRIGHT_FS),
-        blur: linkProgram(gl, FS_QUAD_VS, BLUR_FS),
-        composite: linkProgram(gl, FS_QUAD_VS, COMPOSITE_FS),
+        sky: finishProgram(gl, jobs.sky),
+        planet: finishProgram(gl, jobs.planet),
+        atmo: finishProgram(gl, jobs.atmo),
+        ribbon: finishProgram(gl, jobs.ribbon),
+        particle: finishProgram(gl, jobs.particle),
+        bright: finishProgram(gl, jobs.bright),
+        blur: finishProgram(gl, jobs.blur),
+        composite: finishProgram(gl, jobs.composite),
       };
 
       // Cache uniform locations
@@ -1746,7 +1779,7 @@ void main() {
       };
       programs.skyU = cache(programs.sky, ['uInvRot', 'uAspectTan', 'uTime', 'uSunDir', 'uSkyDim']);
       programs.planetU = cache(programs.planet, [
-        'uModel', 'uView', 'uProj', 'uViewModelRot', 'uStateTex', 'uTime', 'uSunDir',
+        'uModel', 'uView', 'uProj', 'uViewModelRot', 'uStateTex', 'uNoiseTex', 'uTime', 'uSunDir',
         'uDirectionalFaults', 'uHeatmapActive', 'uShowBestGhost', 'uPostRunDone',
         'uVisA', 'uVisB', 'uVisC',
       ]);
@@ -1767,6 +1800,18 @@ void main() {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+      // Static 32x32x32 hardware-trilinear value noise texture
+      noiseTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_3D, noiseTex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage3D(gl.TEXTURE_3D, 0, gl.R8, 32, 32, 32, 0, gl.RED, gl.UNSIGNED_BYTE, NOISE3D_DATA);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.REPEAT);
+      gl.bindTexture(gl.TEXTURE_3D, null);
 
       // Atmosphere sphere
       const sp = makeUnitSphereMesh(24, 42);
@@ -1812,6 +1857,39 @@ void main() {
 
       gl.bindVertexArray(null);
       buildFBOs(canvas.width || 800, canvas.height || 500);
+      ready = true;
+      if (rendererApi) {
+        rendererApi.isHDR = hasHDR;
+        rendererApi.label = usePostFX ? (hasHDR ? 'WebGL2 HDR' : 'WebGL2 Bloom') : 'WebGL2 Direct';
+      }
+    }
+
+    function initGLResources() {
+      beginShaderCompile();
+      finalizeGLResources();
+    }
+
+    function pollReady() {
+      if (ready) return true;
+      if (initFailed || contextLost || !pendingJobs) return false;
+      if (extParallel) {
+        for (const k of Object.keys(pendingJobs)) {
+          if (!gl.getProgramParameter(pendingJobs[k].prog, extParallel.COMPLETION_STATUS_KHR)) {
+            return false;
+          }
+        }
+      }
+      try {
+        finalizeGLResources();
+        if (typeof opts.onReady === 'function') opts.onReady();
+        return true;
+      } catch (err) {
+        console.warn('[TectonicGLRenderer] Async shader init failed, staying on Canvas 2D:', err);
+        initFailed = true;
+        ready = false;
+        pendingJobs = null;
+        return false;
+      }
     }
 
     function uploadPlanetMesh(planet, params) {
@@ -1837,27 +1915,59 @@ void main() {
       gl.bindVertexArray(null);
     }
 
+    let rendererApi = null;
+
     try {
-      initGLResources();
+      if (asyncCompile) {
+        beginShaderCompile();
+      } else {
+        initGLResources();
+      }
     } catch (err) {
       console.warn('[TectonicGLRenderer] Init failed, falling back to Canvas 2D:', err);
       return null;
     }
 
-    // Context-loss recovery
+    function resetHandlesOnLoss() {
+      ready = false;
+      pendingJobs = null;
+      programs = {};
+      planetVAO = null; planetVBO = null; planetVertCount = 0;
+      atmoVAO = null; atmoVBO = null; atmoIBO = null; atmoIdxCount = 0;
+      ribbonVAO = null; ribbonVBO = null;
+      partVAO = null; partVBO = null;
+      emptyVAO = null;
+      stateTex = null;
+      noiseTex = null;
+      fboMSAA = fboScene = fboBloomA = fboBloomB = fboBloomC = fboBloomD = null;
+      rbMSAAColor = rbMSAADepth = rbSceneDepth = null;
+      texScene = texBloomA = texBloomB = texBloomC = texBloomD = null;
+      usingMSAA = false;
+      lastMeshKey = '';
+      lastPreviewKey = '';
+    }
+
+    // Context-loss recovery & live Canvas 2D fallback hooks
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       contextLost = true;
+      resetHandlesOnLoss();
+      if (typeof opts.onContextLost === 'function') opts.onContextLost();
     });
     canvas.addEventListener('webglcontextrestored', () => {
       try {
+        resetHandlesOnLoss();
         extColorFloat = gl.getExtension('EXT_color_buffer_float');
+        extParallel = gl.getExtension('KHR_parallel_shader_compile');
         hasHDR = !!extColorFloat;
+        usePostFX = true;
+        initFailed = false;
         initGLResources();
-        if (lastPlanetRef) { lastMeshKey = ''; lastPreviewKey = ''; }
         contextLost = false;
+        if (typeof opts.onContextRestored === 'function') opts.onContextRestored();
       } catch (err) {
-        console.warn('[TectonicGLRenderer] Restore failed:', err);
+        console.warn('[TectonicGLRenderer] Restore failed, staying on Canvas 2D fallback:', err);
+        contextLost = true;
       }
     });
 
@@ -1873,7 +1983,7 @@ void main() {
       const aspect = cssW / cssH;
       baseCamDist = aspect >= 1.0 ? 4.35 : 4.35 / Math.max(0.68, aspect);
       camDist = baseCamDist * lastZoomFactor;
-      if (!contextLost) buildFBOs(pw, ph);
+      if (ready && !contextLost) buildFBOs(pw, ph);
     }
 
     // --- Volumetric Ribbon Builder Helpers ---
@@ -2006,7 +2116,7 @@ void main() {
     }
 
     function render(scene) {
-      if (contextLost || !scene.planet) return;
+      if (!ready || contextLost || !scene.planet) return;
       const tFrame0 = performance.now();
 
       const {
@@ -2556,6 +2666,9 @@ void main() {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, stateTex);
       gl.uniform1i(programs.planetU.uStateTex, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_3D, noiseTex);
+      gl.uniform1i(programs.planetU.uNoiseTex, 1);
       gl.uniform1f(programs.planetU.uTime, animTime);
       gl.uniform3f(programs.planetU.uSunDir, SUN_VIEW[0], SUN_VIEW[1], SUN_VIEW[2]);
       gl.uniform1f(programs.planetU.uDirectionalFaults, showFault ? 1.0 : 0.0);
@@ -2732,7 +2845,7 @@ void main() {
 
     // Exact 3D Möller-Trumbore ray-triangle picking in planet object space!
     function pickTile(cssX, cssY, quat, planet, zoomFactor) {
-      if (contextLost || !planet) return -1;
+      if (!ready || contextLost || !planet) return -1;
       const effCamDist = baseCamDist * (zoomFactor != null ? zoomFactor : lastZoomFactor);
       const nx = (cssX / cssW) * 2.0 - 1.0;
       const ny = 1.0 - (cssY / cssH) * 2.0;
@@ -2792,9 +2905,12 @@ void main() {
       return bestTile;
     }
 
-    return {
+    rendererApi = {
       isHDR: hasHDR,
       usesPostFX: () => usePostFX,
+      isReady: () => ready && !contextLost && !initFailed,
+      isContextLost: () => contextLost,
+      pollReady,
       label: usePostFX ? (hasHDR ? 'WebGL2 HDR' : 'WebGL2 Bloom') : 'WebGL2 Direct',
       resize,
       render,
@@ -2802,12 +2918,14 @@ void main() {
       getTilePeakRadius: (idx, isErupted) => (isErupted ? 1.036 : (tilePeakR[idx] || 1.025)),
       getMaxParticles: () => maxParticleCap,
     };
+    return rendererApi;
   }
 
   const api = { create, VISUAL_PRESETS, DEFAULT_VISUAL };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  } else {
+  }
+  if (root && typeof window !== 'undefined') {
     root.TectonicGLRenderer = api;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

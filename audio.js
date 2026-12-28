@@ -1149,7 +1149,8 @@
   const api = { create, AUDIO_PRESETS, DEFAULT_SETTINGS };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  } else {
+  }
+  if (root && typeof window !== 'undefined') {
     root.TectonicAudio = api;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

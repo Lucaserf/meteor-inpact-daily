@@ -326,7 +326,8 @@ function curate() {
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
-  } else {
+  }
+  if (root && typeof window !== 'undefined') {
     root.TectonicDailyManifest = api;
   }
 })(typeof globalThis !== 'undefined' ? globalThis : window);

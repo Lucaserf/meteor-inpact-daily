@@ -2,9 +2,38 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tectonic Impact</title>
-  <link rel="stylesheet" href="style.css" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#070a10" />
+  <meta name="color-scheme" content="dark" />
+  <title>Tectonic Impact — Daily 3D Seismic Cascade</title>
+  <meta name="description" content="Spin a 3D geodesic tectonic planet, drop one meteorite, and chain magma rifts, slopes, and super-calderas without cracking mountain glaciers. A new curated planet every UTC day." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Tectonic Impact" />
+
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="manifest" href="./site.webmanifest" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Tectonic Impact" />
+  <meta property="og:title" content="Tectonic Impact — Daily 3D Seismic Cascade" />
+  <meta property="og:description" content="Spin the 3D geodesic planet, drop one meteorite, and chain tectonic rifts, slopes, and super-calderas without cracking mountain glaciers. A new curated world every UTC day." />
+  <meta property="og:image" content="./og-preview.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Tectonic Impact 3D obsidian geodesic planet with glowing magma rifts, mountain glaciers, and super-calderas" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Tectonic Impact — Daily 3D Seismic Cascade" />
+  <meta name="twitter:description" content="Spin the 3D geodesic planet, drop one meteorite, and chain tectonic rifts, slopes, and super-calderas without cracking mountain glaciers." />
+  <meta name="twitter:image" content="./og-preview.png" />
+  <meta name="twitter:image:alt" content="Tectonic Impact 3D obsidian geodesic planet" />
+
+  <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <div class="app">
@@ -31,12 +60,15 @@
       </header>
 
       <div id="canvas-wrap" class="canvas-wrap">
-        <canvas id="globe-gl" class="globe-canvas"></canvas>
-        <canvas id="globe-2d" class="globe-canvas hidden"></canvas>
+        <canvas id="globe-gl" class="globe-canvas" aria-label="Interactive 3D tectonic planet"></canvas>
+        <canvas id="globe-2d" class="globe-canvas hidden" aria-label="Interactive 3D tectonic planet"></canvas>
         <div id="onboard-toast" class="onboard-toast hidden" role="status" aria-live="polite">
-          <span>Drag to spin &middot; Scroll to zoom &middot; Tap crust to aim, tap again to drop</span>
-          <button id="btn-dismiss-onboard" class="toast-close" aria-label="Dismiss tip">&times;</button>
+          <span id="onboard-toast-text">Drag to spin &middot; Scroll to zoom &middot; Tap crust to aim, tap again to drop</span>
+          <button id="btn-dismiss-onboard" type="button" class="toast-close" aria-label="Dismiss tip">&times;</button>
         </div>
+        <noscript>
+          <div class="noscript-banner">Tectonic Impact requires JavaScript to simulate and render the 3D planet.</div>
+        </noscript>
       </div>
 
       <footer class="stage-foot">
@@ -135,7 +167,7 @@
       <section class="card stats-card" id="stats-card">
         <div class="row-between">
           <span class="section-label">Daily Record</span>
-          <span id="utc-countdown" class="countdown-pill" title="Time until next UTC daily planet">Next in --:--:--</span>
+          <button id="utc-countdown" type="button" class="countdown-pill" disabled title="Time until next UTC daily planet">Next in --:--:--</button>
         </div>
         <div class="record-grid">
           <div class="stat"><span>Streak</span><strong id="rec-streak">0d</strong></div>
@@ -375,10 +407,6 @@
     </aside>
   </div>
 
-  <script src="sim.js"></script>
-  <script src="daily_manifest.js"></script>
-  <script src="renderer_gl.js"></script>
-  <script src="audio.js"></script>
-  <script src="main.js"></script>
+  <script type="module" src="./entry.js"></script>
 </body>
 </html>
