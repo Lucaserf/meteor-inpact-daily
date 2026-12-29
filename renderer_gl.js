@@ -295,8 +295,9 @@ out vec4 vLocalUV;
 out vec4 vTileMeta;
 out vec4 vTileExtra;
 out vec4 vState0; // curStress, peakStress, hitFlash, quenchFlash
-out vec4 vState1; // isToppled, isQuenched, isGlacierRuptured, nearMissRatio
+out vec4 vState1; // isToppled (2.0 = epicenter), isQuenched, isGlacierRuptured, nearMissRatio
 out vec4 vState2; // heatmapNorm, bestGhost, isHover, eruptAge
+out float vCollapseT;
 
 void main() {
   int tid = int(aTileMeta.x + 0.5);
@@ -305,10 +306,31 @@ void main() {
   vec4 s2 = texelFetch(uStateTex, ivec2(tid, 2), 0);
 
   float isOcean = aLocalUV.w < 0.5 ? 1.0 : 0.0;
-  float collapsedFlag = max(s1.x, s1.z);
-  float collapseT = (1.0 - isOcean) * collapsedFlag * smoothstep(0.0, 0.34, s2.w + 0.001);
+  float collapsedFlag = max(step(0.5, s1.x), step(0.5, s1.z));
+  float isEpicenter = step(1.5, s1.x);
+  float age = s2.w;
+  float radial = aLocalUV.x;
 
-  vec3 pos = mix(aPos, aCollapsedPos, collapseT);
+  // 3-Phase physical eruption deformation:
+  //   Phase 1 (0.00..0.17s): Pressure heave upward as cracks split the rock
+  //   Phase 2 (0.09..0.50s): Cave-in into a seamless sunken volcanic crust basin
+  float heavePhase = clamp(age / 0.17, 0.0, 1.0);
+  float heave = (1.0 - isOcean) * collapsedFlag * sin(heavePhase * 3.14159265) * (1.0 - radial * 0.45) * (0.022 + isEpicenter * 0.014);
+  float collapseT = (1.0 - isOcean) * collapsedFlag * smoothstep(0.09, 0.50, age + 0.001);
+
+  vec3 cPos = aCollapsedPos;
+  if (collapsedFlag > 0.5 && isOcean < 0.5 && s1.z < 0.5 && aLocalUV.w < 2.5) {
+    // Seamless borderless volcanic crust floor so adjacent exploded tiles merge cleanly!
+    vec3 upDir = normalize(cPos);
+    float edgeDrop = smoothstep(0.96, 1.00, radial) * 0.005;
+    float epiDip = isEpicenter * (1.0 - smoothstep(0.0, 0.72, radial)) * 0.007;
+    cPos = upDir * (1.012 - edgeDrop - epiDip);
+  }
+
+  vec3 pos = mix(aPos, cPos, collapseT);
+  if (heave > 0.0001) {
+    pos += normalize(aPos) * heave;
+  }
 
   // Subtle living ocean swell
   if (isOcean > 0.5) {
@@ -316,11 +338,13 @@ void main() {
     pos += normalize(aPos) * swell;
   }
 
-  // Seismic tremor jitter when hit!
+  // Seismic tremor jitter when hit (intensifies as stress climbs near breaking!)
   float flash = s0.z;
-  if (isOcean < 0.5 && collapsedFlag < 0.5 && flash > 0.12) {
+  float preStress = clamp((s0.x - 0.65) / 0.35, 0.0, 1.0);
+  if (isOcean < 0.5 && collapsedFlag < 0.5 && (flash > 0.10 || preStress > 0.25)) {
     vec3 dir = normalize(aPos);
-    float j = sin(uTime * 68.0 + aTileMeta.x * 4.7) * flash * 0.0075;
+    float amp = flash * 0.0085 + preStress * flash * 0.0055;
+    float j = sin(uTime * 72.0 + aTileMeta.x * 4.7) * amp;
     pos += dir * j;
   }
 
@@ -344,6 +368,7 @@ void main() {
   vState0 = s0;
   vState1 = s1;
   vState2 = s2;
+  vCollapseT = collapseT;
 
   gl_Position = uProj * viewPos;
 }`;
@@ -362,6 +387,7 @@ in vec4 vTileExtra;
 in vec4 vState0;
 in vec4 vState1;
 in vec4 vState2;
+in float vCollapseT;
 
 uniform mat3 uViewModelRot;
 uniform sampler3D uNoiseTex;
@@ -371,7 +397,7 @@ uniform float uDirectionalFaults;
 uniform float uHeatmapActive;
 uniform float uShowBestGhost;
 uniform float uPostRunDone;
-uniform vec4 uVisA; // x: ambient, y: faultIntensity, z: veinStyle (0..3), w: darkPalette
+uniform vec4 uVisA; // x: ambient, y: faultIntensity, z: veinStyle (0..4), w: darkPalette
 uniform vec4 uVisB; // x: rockDetail, y: hexBevels, z: snowCaps, w: coastGlow
 uniform vec4 uVisC; // x: atmoOn, y: 0, z: 0, w: 0
 
@@ -549,7 +575,8 @@ void main() {
   float curStress = vState0.x;
   float hitFlash = vState0.z;
   float quenchFlash = vState0.w;
-  float isToppled = vState1.x;
+  float isToppled = vState1.x > 0.5 ? 1.0 : 0.0;
+  float isEpicenter = vState1.x > 1.5 ? 1.0 : 0.0;
   float isQuenched = vState1.y;
   float isGlacRuptured = vState1.z;
   float nearMiss = vState1.w;
@@ -602,12 +629,22 @@ void main() {
     return;
   }
 
-  // --- OPTIONAL LIVE 3D ROCK BUMP NORMAL ---
+  // --- OPTIONAL LIVE 3D ROCK BUMP NORMAL + REAL COLLAPSED CRATER BOWL NORMAL ---
   bool isCliff = partId > 1.5 && partId < 2.5;
   vec3 N = normalize(vViewNormal);
   if (rockDetail > 0.5 && partId < 2.5) {
     float bStr = (elev > 2.5) ? 0.050 : (elev > 1.5 ? 0.036 : 0.024);
     N = normalize(uViewModelRot * perturbRockN(vObjPos, baseObjN, bStr));
+  }
+  // Smoothly transition into true geometric crater-bowl face normals as the tile caves in!
+  if (vCollapseT > 0.01 && partId < 3.5) {
+    vec3 geomN = cross(dFdx(vViewPos), dFdy(vViewPos));
+    float gLen = length(geomN);
+    if (gLen > 1e-6) {
+      geomN /= gLen;
+      if (!gl_FrontFacing) geomN = -geomN;
+      N = normalize(mix(N, geomN, vCollapseT));
+    }
   }
   vec3 H = normalize(L + V);
   float ndl = max(0.0, dot(N, L));
@@ -639,9 +676,14 @@ void main() {
   // --- PART 3: MOUNTAIN GLACIER CRYSTAL SUMMIT MIRROR ---
   if (partId > 2.5 && partId < 3.5) {
     if (isGlacRuptured > 0.5) {
-      albedo = vec3(0.06, 0.22, 0.33);
-      emission = vec3(0.16, 0.75, 1.02) * (0.32 + quenchFlash * 1.45);
-      specPow = 100.0; specStr = 0.72;
+      float shatterT = smoothstep(0.0, 0.35, eruptAge);
+      float waterWave = 0.5 + 0.5 * sin(vObjPos.x * 36.0 + vObjPos.z * 32.0 - uTime * 3.2);
+      vec3 iceIntact = mix(vec3(0.32, 0.82, 0.96), vec3(0.80, 0.95, 1.00), smoothstep(0.18, 0.48, radial) * 0.85);
+      vec3 meltPool  = mix(vec3(0.04, 0.24, 0.40), vec3(0.12, 0.46, 0.62), waterWave * 0.55 + silk * 0.45);
+      albedo = mix(iceIntact, meltPool, shatterT);
+      float iceCrack = pow(max(ridged2(vObjPos * 26.0), 1e-4), 3.0);
+      emission = vec3(0.22, 0.88, 1.18) * (0.26 + waterWave * 0.16 + iceCrack * 0.35 * (1.0 - shatterT * 0.5) + quenchFlash * 1.55);
+      specPow = 128.0; specStr = 0.88;
     } else {
       vec3 centerMirror = vec3(0.32, 0.82, 0.96);
       vec3 rimFrost     = vec3(0.80, 0.95, 1.00);
@@ -697,9 +739,16 @@ void main() {
 
     if (isGlacSlope) {
       if (isGlacRuptured > 0.5) {
-        albedo = vec3(0.09, 0.25, 0.36);
-        emission = vec3(0.14, 0.66, 0.92) * (0.24 + quenchFlash * 1.35);
-        specPow = 96.0; specStr = 0.68;
+        // Shattered glacial rim shards surrounding deep flooded turquoise meltwater basin!
+        float shatterT = smoothstep(0.0, 0.38, eruptAge);
+        float rimShard = smoothstep(0.55, 0.92, radial);
+        vec3 baseIce = mix(vec3(0.32, 0.72, 0.88), vec3(0.82, 0.95, 1.00), (1.0 - smoothstep(0.45, 0.96, radial)) * 0.7);
+        vec3 shatteredIce = mix(vec3(0.06, 0.24, 0.38), vec3(0.58, 0.86, 0.98), rimShard * (0.45 + 0.45 * silk));
+        albedo = mix(baseIce, shatteredIce, shatterT);
+        if (isCliff) albedo *= 0.65;
+        float frostCrack = pow(max(ridged2(vObjPos * 24.0), 1e-4), 3.6);
+        emission = vec3(0.24, 0.84, 1.15) * (0.18 + (1.0 - rimShard) * 0.30 + frostCrack * 0.45 + quenchFlash * 1.45);
+        specPow = 112.0; specStr = 0.80;
       } else {
         vec3 baseIce = mix(vec3(0.32, 0.72, 0.88), vec3(0.20, 0.56, 0.76), darkPal * 0.5);
         vec3 topFrost = vec3(0.84, 0.95, 1.00);
@@ -710,18 +759,8 @@ void main() {
         specPow = 96.0; specStr = 0.68;
         if (hitFlash > 0.12) emission += vec3(0.65, 1.45, 1.95) * hitFlash * 0.55;
       }
-    } else if (isToppled > 0.5) {
-      float cool = smoothstep(0.0, 1.30, eruptAge);
-      albedo = mix(vec3(0.065, 0.055, 0.068), vec3(0.11, 0.08, 0.085), silk);
-      vec2 kv = computeFaultVein(fuv, vObjPos, radial, fineSilk, 0.90, uDirectionalFaults, min(veinStyle, 1.0));
-      vec3 emberCol = mix(vec3(2.4, 1.25, 0.30), vec3(1.05, 0.28, 0.06), cool);
-      emission = emberCol * (kv.x * mix(1.0, 0.42, cool) + hitFlash * 0.75 + (1.0 - cool) * 0.24);
-      if (isCaldera > 0.5) {
-        emission += vec3(1.25, 0.85, 0.20) * (0.30 + 0.20 * (1.0 - cool));
-      }
-      specPow = 48.0; specStr = 0.18;
     } else {
-      // Harmonious dark-obsidian vs twilight palette controlled smoothly by darkPal
+      // Compute intact terrain albedo first so erupting tiles smoothly shatter FROM their true terrain!
       float texMix = rockDetail > 0.5 ? (rMicro * 0.65 + silk * 0.35) : (silk * 0.75);
       if (elev < 1.5) {
         vec3 pLo = mix(vec3(0.145, 0.175, 0.235), vec3(0.082, 0.100, 0.138), darkPal);
@@ -760,7 +799,56 @@ void main() {
         albedo *= 0.58;
       }
 
-      if (isQuenched > 0.5) {
+      if (isToppled > 0.5) {
+        // --- 3-PHASE ERUPTION TRANSITION -> SEAMLESS CRACKED CRUST AFTERMATH ---
+        // Phase 1 (0..0.28s): Fracture flash tearing outward across intact rock
+        // Phase 2 (0.14..0.68s): Collapse into recessed borderless volcanic obsidian floor
+        // Phase 3 (0.68..2.35s+): Crisp low-bloom glowing magma fissures across seamless dark crust
+        float scorchT = smoothstep(0.06, 0.40, eruptAge);
+        float flashBurst = (1.0 - smoothstep(0.0, 0.28, eruptAge));
+        float coolT = smoothstep(0.30, 2.35, eruptAge);
+        float radialFront = 1.0 - smoothstep(eruptAge * 5.2 - 0.35, eruptAge * 5.2 + 0.10, radial);
+
+        // Continuous world-space 3D drifting magma noise (seamless across neighboring exploded hexes — zero tile border!)
+        vec3 lDrift = vec3(uTime * 0.09, -uTime * 0.065, uTime * 0.055);
+        vec3 lWarp = vec3(
+          silkFbm(vObjPos * 14.0 + lDrift),
+          silkFbm(vObjPos * 14.0 - lDrift * 0.8 + vec3(4.3, 1.7, 2.9)),
+          silkFbm(vObjPos * 14.0 + lDrift * 0.6 + vec3(8.1, 6.2, 1.4))
+        ) - 0.5;
+        float crackWeb = pow(max(ridged2(vObjPos * 22.0 + lWarp * 0.5), 1e-4), 3.0);
+
+        // Controlled low-bloom blackbody volcanic palette (vivid fissures without hazy HDR bloom washout)
+        vec3 deepRed    = vec3(0.58, 0.065, 0.012);
+        vec3 richOrange = vec3(0.98, 0.32, 0.035);
+        vec3 warmGold   = vec3(1.28, 0.72, 0.16);
+
+        float webA = ridged2(vObjPos * 15.0 + lWarp * 0.9);
+        float webB = ridged2(vObjPos * 27.0 + vec3(3.1, 1.7, 5.2) - lDrift * 0.3);
+        float fissures = smoothstep(mix(0.48, 0.62, coolT), 0.90, max(webA, webB * 0.84));
+        float epiCore = isEpicenter * (1.0 - smoothstep(0.20, 0.85, radial)) * 0.45;
+        float seamHeat = clamp(max(fissures, epiCore), 0.0, 1.0);
+
+        vec3 craterRock = mix(vec3(0.034, 0.030, 0.036), vec3(0.088, 0.076, 0.082), silk * 0.8);
+        vec3 lavaEm = mix(deepRed, richOrange * 1.12, smoothstep(0.18, 0.65, seamHeat));
+        lavaEm = mix(lavaEm, warmGold * 1.15, smoothstep(0.68, 0.96, seamHeat) * mix(0.90, 0.48 + isEpicenter * 0.32, coolT));
+        lavaEm *= seamHeat * mix(1.22, 0.88, coolT) * (0.92 + 0.08 * pulse);
+
+        // Phase 1 crisp radial fracture flash tearing through the intact terrain (controlled bloom)
+        float burstCrack = clamp(crackWeb * 1.25 + (1.0 - radial) * 0.55, 0.0, 1.0) * radialFront * flashBurst;
+        vec3 burstEm = mix(richOrange * 1.1, warmGold * 1.35, burstCrack) * burstCrack * (1.15 + isEpicenter * 0.55);
+
+        albedo = mix(albedo, craterRock, scorchT);
+        emission = lavaEm * smoothstep(0.02, 0.24, eruptAge) + burstEm;
+        if (hitFlash > 0.05) {
+          emission += vec3(1.15, 0.55, 0.14) * hitFlash * 0.42;
+        }
+        if (isCaldera > 0.5) {
+          emission += vec3(0.95, 0.62, 0.16) * (0.28 + 0.18 * (1.0 - coolT));
+        }
+        specPow = mix(specPow, 34.0, scorchT);
+        specStr = mix(specStr, 0.14, scorchT);
+      } else if (isQuenched > 0.5) {
         // Unmistakable flooded glacial quench zone: bright wet teal-aqua sheen + crisp cyan shoreline rim!
         vec3 floodedCol = mix(vec3(0.08, 0.34, 0.50), vec3(0.16, 0.52, 0.68), silk * 0.7);
         albedo = mix(albedo * 0.25, floodedCol, 0.86);
@@ -800,20 +888,25 @@ void main() {
           albedo = mix(albedo, albedo + vec3(0.09, 0.02, -0.015), smoothstep(0.55, 0.92, heatT) * 0.48);
         }
 
+        // Pre-break incandescent stress cracks right before a plate gives way!
         if (hitFlash > 0.05) {
-          emission += vec3(1.85, 0.85, 0.22) * hitFlash * 0.55;
+          float stressCrit = smoothstep(0.62, 0.98, curStress);
+          float preCrack = pow(max(ridged2(vObjPos * 22.0), 1e-4), 3.4);
+          emission += vec3(1.85, 0.85, 0.22) * hitFlash * 0.48;
+          emission += vec3(2.9, 1.55, 0.42) * preCrack * hitFlash * stressCrit * 1.15;
         }
       }
     }
   }
 
-  // Toggleable precision-milled hex bevel catchlight & seam shadow
+  // Toggleable precision-milled hex bevel catchlight & seam shadow (fades out completely on exploded tiles so craters/lava have zero hex borders!)
   float outerSeam = smoothstep(0.88, 0.99, radial);
   float bevelCatch = smoothstep(0.78, 0.87, radial) * (1.0 - smoothstep(0.87, 0.94, radial));
-  if (partId < 2.5 && !isCliff && hexBevels > 0.5) {
-    albedo += vec3(0.065, 0.075, 0.095) * bevelCatch * (0.30 + 0.70 * ndl);
+  float bevelKeep = 1.0 - vCollapseT;
+  if (partId < 2.5 && !isCliff && hexBevels > 0.5 && bevelKeep > 0.01) {
+    albedo += vec3(0.065, 0.075, 0.095) * bevelCatch * (0.30 + 0.70 * ndl) * bevelKeep;
     float seamDark = (bType > 0.5) ? 0.54 : 0.76;
-    albedo *= mix(1.0, seamDark, outerSeam * 0.68);
+    albedo *= mix(1.0, seamDark, outerSeam * 0.68 * bevelKeep);
   }
 
   // Zero-Number Post-Run Critical Near-Miss Bridge Highlight (>= 72% stress closed!)
@@ -1296,7 +1389,8 @@ void main() {
       const rimR = isGlac
         ? (1.066 + mtnProm * 0.016)
         : (eTier === 3 ? (1.058 + mtnProm * 0.024) : eTier === 2 ? (1.040 + hillProm * 0.016) : 1.021);
-      const colRimR = isGlac ? 1.032 : (eTier === 3 ? 1.024 : eTier === 2 ? 1.015 : 1.010);
+      // Raised jagged volcanic crater rims when collapsed!
+      const colRimR = isGlac ? 1.044 : (eTier === 3 ? 1.046 : eTier === 2 ? 1.034 : 1.024);
 
       // 1. Beveled cliff skirt connecting ocean base -> tile outer rim
       for (let c = 0; c < nc; c++) {
@@ -1305,8 +1399,10 @@ void main() {
         const bB = scaleVec(corners[n], baseR);
         const tA = insetCorner(cn, corners[c], 0.965, rimR);
         const tB = insetCorner(cn, corners[n], 0.965, rimR);
-        const ctA = insetCorner(cn, corners[c], 0.965, colRimR);
-        const ctB = insetCorner(cn, corners[n], 0.965, colRimR);
+        const jagA = (hash01(i * 31.7 + c * 13.1) - 0.5) * 0.008;
+        const jagB = (hash01(i * 31.7 + n * 13.1) - 0.5) * 0.008;
+        const ctA = insetCorner(cn, corners[c], 0.965, colRimR + jagA);
+        const ctB = insetCorner(cn, corners[n], 0.965, colRimR + jagB);
         const outDir = norm3(
           (corners[c][0] + corners[n][0]) * 0.5 - cn[0],
           (corners[c][1] + corners[n][1]) * 0.5 - cn[1],
@@ -1324,28 +1420,30 @@ void main() {
           meta4, extra4, pickList);
       }
 
-      // 2. Clean sculptural geometric silhouettes (celebrating the geodesic hexagons!)
+      // 2. Clean sculptural geometric silhouettes (with sculpted concave 3D crater bowls when collapsed!)
       if (isGlac) {
-        // Crisp crystalline faceted ice peak cradling a luminous sunken mirror summit tarn (height varies with range!)
+        // Crisp crystalline faceted ice peak cradling a luminous sunken mirror summit tarn; shatters into jagged ice-rimmed basin!
         const lakeFrac = 0.52;
         const rimIceR = 1.106 + mtnProm * 0.036;
         peakR[i] = rimIceR;
         const lakeR = rimIceR - 0.014;
-        const colIceRim = 1.036;
-        const colLakeR = 1.024;
+        const colIceRim = 1.048;
+        const colLakeR = 1.006;
         const lakeCenter = scaleVec(cn, lakeR);
         const colLakeCenter = scaleVec(cn, colLakeR);
 
         for (let c = 0; c < nc; c++) {
           const n = (c + 1) % nc;
+          const jagA = (hash01(i * 31.7 + c * 13.1) - 0.5) * 0.008;
+          const jagB = (hash01(i * 31.7 + n * 13.1) - 0.5) * 0.008;
           const oA = insetCorner(cn, corners[c], 0.965, rimR);
           const oB = insetCorner(cn, corners[n], 0.965, rimR);
           const rA = insetCorner(cn, corners[c], lakeFrac, rimIceR);
           const rB = insetCorner(cn, corners[n], lakeFrac, rimIceR);
-          const coA = insetCorner(cn, corners[c], 0.965, colRimR);
-          const coB = insetCorner(cn, corners[n], 0.965, colRimR);
-          const crA = insetCorner(cn, corners[c], lakeFrac, colIceRim);
-          const crB = insetCorner(cn, corners[n], lakeFrac, colIceRim);
+          const coA = insetCorner(cn, corners[c], 0.965, colRimR + jagA);
+          const coB = insetCorner(cn, corners[n], 0.965, colRimR + jagB);
+          const crA = insetCorner(cn, corners[c], lakeFrac, colIceRim + jagA * 1.4);
+          const crB = insetCorner(cn, corners[n], lakeFrac, colIceRim + jagB * 1.4);
 
           // Clean faceted glacial crystal slopes
           pushTri(oA, oB, rB, coA, coB, crB, cn,
@@ -1370,13 +1468,15 @@ void main() {
         // Full-hexagon borderless churning molten lava lake (gently concave inside the hex!)
         peakR[i] = rimR;
         const lavaCenter = scaleVec(cn, rimR - 0.012);
-        const colCenter = scaleVec(cn, colRimR + 0.002);
+        const colCenter = scaleVec(cn, colRimR - 0.008);
         for (let c = 0; c < nc; c++) {
           const n = (c + 1) % nc;
+          const jagA = (hash01(i * 31.7 + c * 13.1) - 0.5) * 0.008;
+          const jagB = (hash01(i * 31.7 + n * 13.1) - 0.5) * 0.008;
           const oA = insetCorner(cn, corners[c], 0.965, rimR);
           const oB = insetCorner(cn, corners[n], 0.965, rimR);
-          const coA = insetCorner(cn, corners[c], 0.965, colRimR);
-          const coB = insetCorner(cn, corners[n], 0.965, colRimR);
+          const coA = insetCorner(cn, corners[c], 0.965, colRimR + jagA);
+          const coB = insetCorner(cn, corners[n], 0.965, colRimR + jagB);
           pushTri(lavaCenter, oA, oB, colCenter, coA, coB, cn,
             [0.0, 0.0, 0.0, 4.0],
             [0.97, cAlong[c] * 0.97, cPerp[c] * 0.97, 4.0],
@@ -1384,7 +1484,7 @@ void main() {
             meta4, extra4, pickList);
         }
       } else if (eTier === 3) {
-        // Varied multi-height faceted alpine peaks: low foothills (~1.104) -> mid peaks (~1.142) -> towering central spires (~1.186)!
+        // Multi-height alpine peaks that shatter into deep concave volcanic caldera pits with raised jagged rims!
         const apexR = 1.102 + mtnProm * 0.084;
         peakR[i] = apexR;
         const jA = (hash01(i * 19.3 + 2.1) - 0.5) * 0.014;
@@ -1393,37 +1493,60 @@ void main() {
                               cn[1] + fu[1] * jA + fv[1] * jB,
                               cn[2] + fu[2] * jA + fv[2] * jB);
         const apexP = scaleVec(apexDir, apexR);
-        const colCenter = scaleVec(cn, 1.012);
+        const midFrac = 0.54;
+        const colPitWallR = 1.008;
+        const colCenter = scaleVec(cn, 1.001);
 
         for (let c = 0; c < nc; c++) {
           const n = (c + 1) % nc;
+          const jagA = (hash01(i * 31.7 + c * 13.1) - 0.5) * 0.008;
+          const jagB = (hash01(i * 31.7 + n * 13.1) - 0.5) * 0.008;
           const oA = insetCorner(cn, corners[c], 0.965, rimR);
           const oB = insetCorner(cn, corners[n], 0.965, rimR);
-          const coA = insetCorner(cn, corners[c], 0.965, colRimR);
-          const coB = insetCorner(cn, corners[n], 0.965, colRimR);
-          pushTri(apexP, oA, oB, colCenter, coA, coB, cn,
-            [0.0, 0.0, 0.0, 1.0],
+          // Intact mid-slope vertices lie cleanly on the mountain cone so intact mountains look identical!
+          const mA = [oA[0] + (apexP[0] - oA[0]) * (1.0 - midFrac), oA[1] + (apexP[1] - oA[1]) * (1.0 - midFrac), oA[2] + (apexP[2] - oA[2]) * (1.0 - midFrac)];
+          const mB = [oB[0] + (apexP[0] - oB[0]) * (1.0 - midFrac), oB[1] + (apexP[1] - oB[1]) * (1.0 - midFrac), oB[2] + (apexP[2] - oB[2]) * (1.0 - midFrac)];
+          // Collapsed vertices form a dramatic raised crater lip -> steep concave pit wall -> deep sunken floor!
+          const coA = insetCorner(cn, corners[c], 0.965, colRimR + jagA);
+          const coB = insetCorner(cn, corners[n], 0.965, colRimR + jagB);
+          const cmA = insetCorner(cn, corners[c], midFrac, colPitWallR);
+          const cmB = insetCorner(cn, corners[n], midFrac, colPitWallR);
+
+          pushTri(oA, oB, mB, coA, coB, cmB, cn,
             [0.97, cAlong[c] * 0.97, cPerp[c] * 0.97, 1.0],
             [0.97, cAlong[n] * 0.97, cPerp[n] * 0.97, 1.0],
+            [midFrac, cAlong[n] * midFrac, cPerp[n] * midFrac, 1.0],
+            meta4, extra4, pickList);
+          pushTri(oA, mB, mA, coA, cmB, cmA, cn,
+            [0.97, cAlong[c] * 0.97, cPerp[c] * 0.97, 1.0],
+            [midFrac, cAlong[n] * midFrac, cPerp[n] * midFrac, 1.0],
+            [midFrac, cAlong[c] * midFrac, cPerp[c] * midFrac, 1.0],
+            meta4, extra4, pickList);
+          pushTri(apexP, mA, mB, colCenter, cmA, cmB, cn,
+            [0.0, 0.0, 0.0, 1.0],
+            [midFrac, cAlong[c] * midFrac, cPerp[c] * midFrac, 1.0],
+            [midFrac, cAlong[n] * midFrac, cPerp[n] * midFrac, 1.0],
             meta4, extra4, pickList);
         }
       } else {
-        // Clean stepped Hill terrace (varied rolling height) or sleek Plain
-        const outerFrac = eTier === 2 ? 0.66 : 0.86;
+        // Stepped Hill terrace or sleek Plain -> caves into a real concave hexagonal blast crater!
+        const outerFrac = eTier === 2 ? 0.64 : 0.72;
         const platR = eTier === 2 ? (1.056 + hillProm * 0.022) : 1.026;
-        const colPlatR = eTier === 2 ? 1.014 : 1.008;
+        const colPlatR = eTier === 2 ? 1.011 : 1.008;
         const centerR = eTier === 2 ? platR + 0.005 : 1.027;
         peakR[i] = centerR;
-        const colCenter = scaleVec(cn, 1.006);
+        const colCenter = scaleVec(cn, eTier === 2 ? 1.002 : 1.003);
 
         for (let c = 0; c < nc; c++) {
           const n = (c + 1) % nc;
+          const jagA = (hash01(i * 31.7 + c * 13.1) - 0.5) * 0.006;
+          const jagB = (hash01(i * 31.7 + n * 13.1) - 0.5) * 0.006;
           const oA = insetCorner(cn, corners[c], 0.965, rimR);
           const oB = insetCorner(cn, corners[n], 0.965, rimR);
           const iA = insetCorner(cn, corners[c], outerFrac, platR);
           const iB = insetCorner(cn, corners[n], outerFrac, platR);
-          const coA = insetCorner(cn, corners[c], 0.965, colRimR);
-          const coB = insetCorner(cn, corners[n], 0.965, colRimR);
+          const coA = insetCorner(cn, corners[c], 0.965, colRimR + jagA);
+          const coB = insetCorner(cn, corners[n], 0.965, colRimR + jagB);
           const ciA = insetCorner(cn, corners[c], outerFrac, colPlatR);
           const ciB = insetCorner(cn, corners[n], outerFrac, colPlatR);
 
@@ -1596,7 +1719,7 @@ void main() {
 
     function curTileSurfaceR(idx, simState) {
       if (simState && (simState.toppled[idx] || simState.glacierRuptured[idx])) {
-        return 1.036;
+        return 1.052;
       }
       return tilePeakR[idx] || 1.025;
     }
@@ -2275,6 +2398,7 @@ void main() {
       const hasScores = !!(solution && solution.scoresByTile);
       const showGhost = !!(showBestGhost && bestToppledMask && !showHeatmap);
       const hasLegendFilter = !!legendFilter && !showHeatmap;
+      const epicenterTile = (simState && selectedStrikes && selectedStrikes.length > 0) ? selectedStrikes[0] : -1;
 
       for (let i = 0; i < MESH.count; i++) {
         const active = planet.active[i] === 1;
@@ -2283,7 +2407,7 @@ void main() {
         const pkS = (active && simState) ? simState.stressPeak[i] : baseS;
         const flash = (active && simState) ? simState.hitFlash[i] : 0;
         const qFlash = (active && simState) ? simState.quenchFlash[i] : 0;
-        const toppled = (active && simState && simState.toppled[i]) ? 1 : 0;
+        const toppled = (active && simState && simState.toppled[i]) ? (i === epicenterTile ? 2 : 1) : 0;
         const quenched = (active && simState && simState.quenched[i]) ? 1 : 0;
         const glacRup = (active && simState && simState.glacierRuptured[i]) ? 1 : 0;
         const nm = (active && simState && !quenched)

@@ -1422,8 +1422,8 @@
             inspectingRunIdx = lastIdx;
             simState = history[lastIdx].simSnapshot;
             selectedStrikes = history[lastIdx].strikes.slice();
-            eruptAge.fill(1.0);
-            quenchAge.fill(1.0);
+            eruptAge.fill(3.0);
+            quenchAge.fill(2.0);
             autoRotateIdle = false;
             if (dailyLocked()) {
               showHeatmap = true;
@@ -1661,9 +1661,9 @@
       const i = acts[k];
       if (frame.toppled[i]) {
         const dticks = Math.max(0, frame.tick - Math.max(0, frame.toppleTick[i]));
-        eruptAge[i] = frame.done ? 1.5 : Math.min(2.0, 0.04 + dticks / 14.0);
+        eruptAge[i] = frame.done ? 3.0 : Math.min(3.5, 0.03 + dticks / 14.0);
       } else if (frame.glacierRuptured[i]) {
-        eruptAge[i] = frame.done ? 1.5 : Math.max(0.08, 1.0 - frame.quenchFlash[i]);
+        eruptAge[i] = frame.done ? 3.0 : Math.max(0.06, 1.0 - frame.quenchFlash[i]);
       } else {
         eruptAge[i] = 0;
       }
@@ -1773,8 +1773,8 @@
       showHeatmap = false;
       simState = h.simSnapshot;
       selectedStrikes = h.strikes.slice();
-      eruptAge.fill(1.0);
-      quenchAge.fill(1.0);
+      eruptAge.fill(3.0);
+      quenchAge.fill(2.0);
       initScrubForStrikes(h.strikes);
       if (h.strikes.length > 0) focusTile(h.strikes[0]);
     }
@@ -1947,8 +1947,8 @@
     }
 
     if (speed === 0) {
-      eruptAge.fill(1.0);
-      quenchAge.fill(1.0);
+      eruptAge.fill(3.0);
+      quenchAge.fill(2.0);
       simState = Sim.createSimState(planet, strikes, params);
       while (!simState.done) Sim.stepSim(simState);
       const scInst = Sim.scoreState(planet, simState);
@@ -2608,7 +2608,9 @@
     elBtnCopyVisual.onclick = () => {
       const veinNames = ['Ember Cracks (Jagged)', 'Shear Chevrons (Tactical)', 'Magma Fissure Web', 'Soft Directional Glow', 'Twin Edge Arcs (2 Sides)'];
       const payload = JSON.stringify(
-        Object.assign({}, visual, { veinStyleName: veinNames[visual.veinStyle] || String(visual.veinStyle) }),
+        Object.assign({}, visual, {
+          veinStyleName: veinNames[visual.veinStyle] || String(visual.veinStyle),
+        }),
         null,
         2
       );
@@ -2905,9 +2907,12 @@
           if (isGlac) {
             spawnParticles(s, isGL ? 42 : 26, 1.35, [145, 238, 255], { hdr: 2.2, size3d: 0.045, gravity: 0.9 });
           } else {
-            spawnParticles(s, isGL ? 48 : 26, 1.45, null, { hdr: 2.8, size3d: 0.036, liftMult: 1.25 });
+            spawnParticles(s, isGL ? 46 : 26, 1.45, null, { hdr: 2.8, size3d: 0.036, liftMult: 1.25 });
+            // Ejected dark basalt crater rock debris + lingering smoky ash plume!
+            spawnParticles(s, isGL ? 18 : 10, 1.15, [92, 74, 66], { hdr: 0.95, size3d: 0.032, gravity: 2.35, liftMult: 1.15, maxLife: 0.62, lifeVar: 0.35 });
             if (isGL) {
               spawnParticles(s, 14, 0.95, [255, 240, 170], { hdr: 3.2, size3d: 0.065, maxLife: 0.25, lifeVar: 0.25, gravity: 0.4 });
+              spawnParticles(s, 8, 0.48, [175, 118, 84], { hdr: 0.85, size3d: 0.072, gravity: -0.24, liftMult: 0.65, alphaMult: 0.38, maxLife: 1.25, lifeVar: 0.55 });
             }
           }
         }
@@ -2956,7 +2961,12 @@
               shakeMag = Math.min(7.5, shakeMag + 2.2);
               impactPunch = Math.min(0.032, impactPunch + 0.016);
             } else {
-              spawnParticles(i, (isGL ? 9 : 5) * planet.elev[i], 0.76 + planet.elev[i] * 0.20, null, { hdr: 2.2, size3d: 0.028 });
+              spawnParticles(i, (isGL ? 8 : 5) * planet.elev[i], 0.76 + planet.elev[i] * 0.20, null, { hdr: 2.2, size3d: 0.028 });
+              // Basalt crater rock chunks & gentle smoldering ash wisp!
+              spawnParticles(i, isGL ? (2 + planet.elev[i]) : 2, 0.72 + planet.elev[i] * 0.14, [84, 68, 62], { hdr: 0.90, size3d: 0.024, gravity: 2.25, liftMult: 0.95, maxLife: 0.48, lifeVar: 0.28 });
+              if (isGL) {
+                spawnParticles(i, 2, 0.36, [175, 102, 68], { hdr: 0.85, size3d: 0.056, gravity: -0.22, liftMult: 0.55, alphaMult: 0.34, maxLife: 1.05, lifeVar: 0.45 });
+              }
             }
           } else if (simState.glacierRuptured[i] && simState.quenchFlash[i] > 0.95) {
             glaciersNow++;
@@ -3076,10 +3086,10 @@
       for (let k = 0; k < acts.length; k++) {
         const i = acts[k];
         if (simState.toppled[i] || simState.glacierRuptured[i]) {
-          eruptAge[i] = Math.min(2.0, eruptAge[i] + dt);
+          eruptAge[i] = Math.min(3.5, eruptAge[i] + dt);
         }
         if (simState.quenched[i]) {
-          quenchAge[i] = Math.min(2.0, quenchAge[i] + dt);
+          quenchAge[i] = Math.min(3.0, quenchAge[i] + dt);
         }
       }
     }
@@ -3345,31 +3355,30 @@
         ctx.lineWidth = 1.6;
         ctx.stroke();
       } else if (isToppled) {
-        // Erupted volcanic crater
-        if (flash > 0.06) {
-          ctx.fillStyle = `rgb(${Math.round(80 + flash * 175)},${Math.round(38 + flash * 155)},${Math.round(24 + flash * 65)})`;
-        } else if (isCald) {
-          // Awakened Super-Caldera glows rich molten gold inside its crater!
-          ctx.fillStyle = `rgb(${Math.round(92 * shade + 48)},${Math.round(48 * shade + 24)},${Math.round(18 * shade + 8)})`;
-        } else {
-          ctx.fillStyle = `rgb(${Math.round(34 * shade + 18)},${Math.round(22 * shade + 10)},${Math.round(20 * shade + 8)})`;
-        }
-        ctx.fill();
-        ctx.strokeStyle = isCald
-          ? 'rgba(255, 224, 118, 0.85)'
-          : (flash > 0.08 ? 'rgba(255, 224, 140, 0.85)' : 'rgba(255, 118, 42, 0.25)');
-        ctx.lineWidth = isCald ? 2.0 : (flash > 0.08 ? 1.8 : 0.9);
-        ctx.stroke();
+        // Seamless Cracked Crust aftermath in Canvas 2D fallback (zero hex border, crisp lava fissures)
+        const eAge = eruptAge[i] || 0;
+        const cool2D = Math.min(1, Math.max(0, (eAge - 0.25) / 2.0));
+        const isEpi2D = selectedStrikes.length > 0 && selectedStrikes[0] === i;
+        const flashBurst = Math.max(flash, Math.max(0, 1.0 - eAge / 0.28));
 
-        ctx.strokeStyle = `rgba(255, 112, 42, ${(0.22 + flash * 0.65).toFixed(3)})`;
-        ctx.lineWidth = 1.0 + flash * 1.4;
-        for (let k = 0; k < 3; k++) {
-          const c0 = topPts[k % topPts.length];
+        ctx.fillStyle = `rgb(${Math.round(28 + flashBurst * 120)},${Math.round(20 + flashBurst * 65)},${Math.round(24 + flashBurst * 22)})`;
+        ctx.fill();
+        if (isEpi2D) {
+          ctx.beginPath();
+          ctx.arc(centerP[0], centerP[1], 5.2 * (globeR / 210), 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(245, 130, 38, ${(0.55 - cool2D * 0.18).toFixed(3)})`;
+          ctx.fill();
+        }
+        ctx.strokeStyle = `rgba(235, 92, 24, ${(0.72 - cool2D * 0.14).toFixed(3)})`;
+        ctx.lineWidth = 1.5;
+        for (let k = 0; k < topPts.length; k++) {
+          const c0 = topPts[k];
           ctx.beginPath();
           ctx.moveTo(centerP[0], centerP[1]);
-          ctx.lineTo((centerP[0] + c0[0]) * 0.52, (centerP[1] + c0[1]) * 0.52);
+          ctx.lineTo(c0[0], c0[1]);
           ctx.stroke();
         }
+
         if (isCald && item.rz > 0.0) {
           const crR = 6.2 * (globeR / 210);
           ctx.beginPath();
