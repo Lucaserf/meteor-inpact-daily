@@ -44,24 +44,27 @@
             <h1>Tectonic Impact</h1>
             <span id="planet-badge" class="planet-badge">Planet #001</span>
             <span id="diff-badge" class="diff-badge">Medium-High</span>
+            <button id="btn-help" type="button" class="help-btn" title="How to Play (H)" aria-label="How to Play">? Guide</button>
           </div>
-          <p id="planet-subtitle" class="subtitle">Spin the tectonic planet &amp; drop a meteorite — chain rifts, slopes, and calderas without cracking mountain glaciers.</p>
+          <p id="planet-subtitle" class="subtitle">Drop 1 meteorite to chain rifts, slopes &amp; 4&times; calderas &mdash; avoid cracking mountain glaciers.</p>
         </div>
-        <div class="status-legend" aria-label="Geological legend">
-          <span><i class="swatch sw-caldera"></i>Super-Caldera</span>
-          <span><i class="swatch sw-glacier"></i>Glacier Lake</span>
-          <span><i class="swatch sw-mtn"></i>Mountain</span>
-          <span><i class="swatch sw-hill"></i>Hill</span>
-          <span><i class="swatch sw-plain"></i>Plain</span>
-          <span><i class="swatch sw-magma"></i>Magma Rift</span>
-          <span><i class="swatch sw-ash"></i>Ash</span>
-          <span><i class="swatch sw-ocean"></i>Ocean</span>
+        <div id="status-legend" class="status-legend" role="group" aria-label="Interactive geological legend — hover or tap to highlight on globe">
+          <button type="button" class="legend-item" data-legend="caldera" title="4× score jackpot — chain waves into it"><i class="swatch sw-caldera"></i>Super-Caldera</button>
+          <button type="button" class="legend-item" data-legend="glacier" title="Trap — ruptures downhill to quench magma"><i class="swatch sw-glacier"></i>Glacier Lake</button>
+          <button type="button" class="legend-item" data-legend="mountain" title="Surges downhill, resists uphill waves"><i class="swatch sw-mtn"></i>Mountain</button>
+          <button type="button" class="legend-item" data-legend="hill" title="Balanced ramp between plains &amp; peaks"><i class="swatch sw-hill"></i>Hill</button>
+          <button type="button" class="legend-item" data-legend="plain" title="Long-range flat seismic waveguide"><i class="swatch sw-plain"></i>Plain</button>
+          <button type="button" class="legend-item" data-legend="magma" title="Fragile rift — glowing arcs show wave direction"><i class="swatch sw-magma"></i>Magma Rift</button>
+          <button type="button" class="legend-item" data-legend="ash" title="Powdery ash strongly absorbs shockwaves"><i class="swatch sw-ash"></i>Ash</button>
+          <button type="button" class="legend-item" data-legend="ocean" title="Deep water blocks crossing waves"><i class="swatch sw-ocean"></i>Ocean</button>
         </div>
       </header>
 
       <div id="canvas-wrap" class="canvas-wrap">
         <canvas id="globe-gl" class="globe-canvas" aria-label="Interactive 3D tectonic planet"></canvas>
         <canvas id="globe-2d" class="globe-canvas hidden" aria-label="Interactive 3D tectonic planet"></canvas>
+        <div id="callout-banner" class="callout-banner hidden" role="status" aria-live="polite"></div>
+        <div id="tile-inspector" class="tile-inspector hidden" aria-live="polite"></div>
         <div id="onboard-toast" class="onboard-toast hidden" role="status" aria-live="polite">
           <span id="onboard-toast-text">Drag to spin &middot; Scroll to zoom &middot; Tap crust to aim, tap again to drop</span>
           <button id="btn-dismiss-onboard" type="button" class="toast-close" aria-label="Dismiss tip">&times;</button>
@@ -69,6 +72,17 @@
         <noscript>
           <div class="noscript-banner">Tectonic Impact requires JavaScript to simulate and render the 3D planet.</div>
         </noscript>
+      </div>
+
+      <div id="replay-bar" class="replay-bar hidden" aria-label="Cascade replay scrubber">
+        <button id="btn-replay-play" type="button" class="replay-btn replay-play" title="Play / Pause cascade replay" aria-label="Play or pause replay">&#9654;</button>
+        <button id="btn-replay-prev" type="button" class="replay-btn" title="Previous step" aria-label="Step backward">&lsaquo;</button>
+        <div class="replay-track-wrap">
+          <div id="replay-markers" class="replay-markers" aria-hidden="true"></div>
+          <input id="replay-slider" class="replay-slider" type="range" min="0" max="1" step="1" value="1" aria-label="Scrub cascade timeline" />
+        </div>
+        <button id="btn-replay-next" type="button" class="replay-btn" title="Next step" aria-label="Step forward">&rsaquo;</button>
+        <span id="replay-readout" class="replay-readout">Step 0/0</span>
       </div>
 
       <footer class="stage-foot">
@@ -405,6 +419,63 @@
         </div>
       </details>
     </aside>
+  </div>
+
+  <div id="guide-modal" class="guide-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="guide-card">
+      <div class="guide-head">
+        <div>
+          <h2 id="guide-title">How to Play Tectonic Impact</h2>
+          <p class="guide-sub">Drop <strong>1 meteorite</strong> to trigger the largest seismic chain reaction. You get <strong>4 attempts</strong> per daily planet &mdash; your score is <strong>% of today&rsquo;s best possible shot</strong>.</p>
+        </div>
+        <button id="btn-close-guide" type="button" class="guide-close" aria-label="Close guide">&times;</button>
+      </div>
+
+      <div class="guide-grid">
+        <div class="guide-item gi-caldera">
+          <span class="guide-swatch"><i class="swatch sw-caldera"></i></span>
+          <div>
+            <strong>Super-Calderas (4&times; Score)</strong>
+            <p>Your main jackpot. Thick volcanic caps resist weak hits &mdash; route strong chains into them.</p>
+          </div>
+        </div>
+        <div class="guide-item gi-glacier">
+          <span class="guide-swatch"><i class="swatch sw-glacier"></i></span>
+          <div>
+            <strong>Glacier Lakes (Hazard Trap)</strong>
+            <p>Cracking mountain ice unleashes a downhill flood that cools magma and stops your chain.</p>
+          </div>
+        </div>
+        <div class="guide-item gi-fault">
+          <span class="guide-swatch"><i class="swatch sw-magma"></i></span>
+          <div>
+            <strong>Glowing Edge Arcs (Fault Direction)</strong>
+            <p>Shockwaves shoot <strong>strongly</strong> out the two glowing sides of a plate, and weakly sideways. Brighter orange = easier to crack.</p>
+          </div>
+        </div>
+        <div class="guide-item gi-terrain">
+          <span class="guide-swatch"><i class="swatch sw-mtn"></i></span>
+          <div>
+            <strong>Slopes, Plains &amp; Barriers</strong>
+            <p><strong>Mountains</strong> surge downhill &amp; block uphill &middot; <strong>Plains</strong> carry waves farther &middot; <strong>Ash</strong> &amp; <strong>Ocean</strong> dampen waves.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-clues">
+        <span class="guide-clues-label">After Each Run</span>
+        <div class="guide-clue-row">
+          <span><i class="clue-dot cd-vein"></i><strong>Amber lines</strong> trace how your chain spread</span>
+          <span><i class="clue-dot cd-flood"></i><strong>Cyan lines</strong> trace glacier floods</span>
+          <span><i class="clue-dot cd-near"></i><strong>Pulsing golden rims</strong> almost cracked!</span>
+        </div>
+      </div>
+
+      <div class="guide-foot">
+        <span class="guide-tip">Tip: Hover or tap any terrain in the top legend to highlight it on the globe, or scrub the replay bar after a run.</span>
+        <button id="btn-start-guide" type="button" class="btn primary guide-cta">Got It &mdash; Let&rsquo;s Play</button>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="./entry.js"></script>
